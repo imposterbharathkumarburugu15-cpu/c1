@@ -20,7 +20,11 @@ import {
   extractWithFallback,
 } from './fallbackPipeline.js';
 import { extractWithGemini, isGeminiConfigured } from './geminiClient.js';
-import { computePriorityScore, incidentStore, type IncidentStore } from './incidentStore.js';
+import {
+  computePriorityScore,
+  incidentStore,
+  type IncidentStore,
+} from './incidentStore.js';
 
 export { computePriorityScore } from './incidentStore.js';
 
@@ -33,14 +37,25 @@ const BATCH_CONCURRENCY = 4;
 const ADVISORY_NOTICE =
   'Advisory Only — Operator Approval Required Before Dispatch. CrisisSense never auto-dispatches emergency units.';
 
-function classifyHazardCategory(text: string, extracted: ExtractedIncidentFields): string {
-  if (/(?:live\s+electric|electric\s+pole|sparking|bijli\s+ka\s+(?:taar|transformer)|current)/i.test(text)) {
+function classifyHazardCategory(
+  text: string,
+  extracted: ExtractedIncidentFields,
+): string {
+  if (
+    /(?:live\s+electric|electric\s+pole|sparking|bijli\s+ka\s+(?:taar|transformer)|current)/i.test(
+      text,
+    )
+  ) {
     return 'electrical';
   }
   if (/(?:tree\s+fell|tree\s+gir|road\s+blocked|rasta\s+bondho)/i.test(text)) {
     return 'road_clearance';
   }
-  if (/(?:ration|राशन|khana|khabar|drinking\s+water|पीने\s+का\s+पानी|পানীয়\s+জল|ত্রিপল)/i.test(text)) {
+  if (
+    /(?:ration|राशन|khana|khabar|drinking\s+water|पीने\s+का\s+पानी|পানীয়\s+জল|ত্রিপল)/i.test(
+      text,
+    )
+  ) {
     return 'relief_supplies';
   }
   if (
@@ -64,12 +79,17 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function sourceContainsUnverifiedLocation(maskedText: string, location: string): boolean {
+function sourceContainsUnverifiedLocation(
+  maskedText: string,
+  location: string,
+): boolean {
   const escaped = escapeRegex(location.trim());
   if (!escaped) return false;
   // eslint-disable-next-line no-control-regex
   if (/^[\x00-\x7F]+$/.test(location)) {
-    return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i').test(maskedText);
+    return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i').test(
+      maskedText,
+    );
   }
   return maskedText.toLowerCase().includes(location.trim().toLowerCase());
 }
@@ -153,7 +173,9 @@ function auditSupportingFields(
 ): void {
   if (audited.coordinates !== null && !audited.locationVerified) {
     hallucinatedFields.push('coordinates');
-    correctionsApplied.push('Nulled coordinates because location is unverified');
+    correctionsApplied.push(
+      'Nulled coordinates because location is unverified',
+    );
     audited.coordinates = null;
   }
 
@@ -172,7 +194,9 @@ function auditSupportingFields(
       const verifiedInjuries = extractInjuries(maskedText);
       if (!verifiedInjuries || verifiedInjuries.length === 0) {
         hallucinatedFields.push('injuries');
-        correctionsApplied.push('Nulled unsupported injuries absent from source text');
+        correctionsApplied.push(
+          'Nulled unsupported injuries absent from source text',
+        );
         audited.injuries = null;
       }
     }
@@ -202,7 +226,12 @@ function auditExtraction(
     hallucinatedFields,
     correctionsApplied,
   );
-  auditSupportingFields(maskedText, audited, hallucinatedFields, correctionsApplied);
+  auditSupportingFields(
+    maskedText,
+    audited,
+    hallucinatedFields,
+    correctionsApplied,
+  );
 
   const hallucinationDetected = hallucinatedFields.length > 0;
   return {
@@ -250,7 +279,8 @@ const RESOURCE_SUGGESTION_RULES: ReadonlyArray<ResourceSuggestionRule> = [
   {
     teamType: 'NDRF Swift Water Rescue',
     resources: ['Inflatable Rescue Boat', 'Life Jackets', 'Throw Lines'],
-    rationale: 'Victims trapped or stranded in rising floodwater or coastal surge.',
+    rationale:
+      'Victims trapped or stranded in rising floodwater or coastal surge.',
     matches: (maskedText) =>
       /(?:boat|rescue|trapped|stranded|stuck|flood|embankment|surge|नाव|নৌকা|फंसे|আটকে|phase)/i.test(
         maskedText,
@@ -261,7 +291,9 @@ const RESOURCE_SUGGESTION_RULES: ReadonlyArray<ResourceSuggestionRule> = [
     resources: ['Chainsaw Unit', 'Traffic Clearance Team'],
     rationale: 'Fallen tree or debris blocking emergency access route.',
     matches: (maskedText) =>
-      /(?:tree|road\s+blocked|blocking\s+traffic|rasta\s+bondho|gaach)/i.test(maskedText),
+      /(?:tree|road\s+blocked|blocking\s+traffic|rasta\s+bondho|gaach)/i.test(
+        maskedText,
+      ),
   },
   {
     teamType: 'Relief & Shelter Logistics',
@@ -282,13 +314,18 @@ function buildResourceSuggestions(
   extracted: ExtractedIncidentFields,
   securityFlags: SecurityFlags,
 ): ResourceSuggestion[] {
-  if (securityFlags.promptInjectionDetected || securityFlags.prankSuspected || securityFlags.spamSuspected) {
+  if (
+    securityFlags.promptInjectionDetected ||
+    securityFlags.prankSuspected ||
+    securityFlags.spamSuspected
+  ) {
     return [
       {
         priority: 1,
         teamType: 'Control Room Verification Desk',
         resources: ['Manual Callback / Channel Audit'],
-        rationale: 'Flagged as suspected prank, spam, or prompt injection; requires human review.',
+        rationale:
+          'Flagged as suspected prank, spam, or prompt injection; requires human review.',
         requiresOperatorApproval: true,
       },
     ];
@@ -314,7 +351,8 @@ function buildResourceSuggestions(
       priority: 1,
       teamType: 'Control Room Verification Desk',
       resources: ['Ward Volunteer Check'],
-      rationale: 'Routine or ambiguous report; verify location and situation details.',
+      rationale:
+        'Routine or ambiguous report; verify location and situation details.',
       requiresOperatorApproval: true,
     });
   }
@@ -328,7 +366,10 @@ interface PreparedDraft {
   hazardCategory: string;
 }
 
-type GeminiSuccessData = Extract<Awaited<ReturnType<typeof extractWithGemini>>, { ok: true }>['data'];
+type GeminiSuccessData = Extract<
+  Awaited<ReturnType<typeof extractWithGemini>>,
+  { ok: true }
+>['data'];
 
 /**
  * Normalizes a successful Gemini extraction payload and updates prank/injection flags if needed.
@@ -351,7 +392,10 @@ function mapGeminiExtraction(
     ? {
         ...securityFlags,
         prankSuspected: true,
-        reasons: [...securityFlags.reasons, 'Extractor flagged suspected prank/injection'],
+        reasons: [
+          ...securityFlags.reasons,
+          'Extractor flagged suspected prank/injection',
+        ],
       }
     : securityFlags;
 
@@ -445,7 +489,11 @@ function runPrioritizerStage(
   const prioritizerStart = Date.now();
   const prioritizerWarnings: string[] = [];
 
-  if (securityFlags.promptInjectionDetected || securityFlags.prankSuspected || securityFlags.spamSuspected) {
+  if (
+    securityFlags.promptInjectionDetected ||
+    securityFlags.prankSuspected ||
+    securityFlags.spamSuspected
+  ) {
     audited.urgency = 'Low';
     prioritizerWarnings.push('Security/prank flag forced urgency to Low');
   }
@@ -473,14 +521,22 @@ function collectVerificationReasons(
   audit: AuditResult,
 ): { needsVerification: boolean; verificationReasons: string[] } {
   const verificationReasons: string[] = [];
-  if (securityFlags.promptInjectionDetected) verificationReasons.push('Prompt injection detected');
-  if (securityFlags.prankSuspected) verificationReasons.push('Suspected prank report');
-  if (securityFlags.spamSuspected) verificationReasons.push('Suspected spam report');
-  if (audited.location === null) verificationReasons.push('Missing location evidence');
-  else if (!audited.locationVerified) verificationReasons.push('Unverified landmark (not in gazetteer)');
-  if (audited.confidence < 0.65) verificationReasons.push('Low extraction confidence (< 0.65)');
+  if (securityFlags.promptInjectionDetected)
+    verificationReasons.push('Prompt injection detected');
+  if (securityFlags.prankSuspected)
+    verificationReasons.push('Suspected prank report');
+  if (securityFlags.spamSuspected)
+    verificationReasons.push('Suspected spam report');
+  if (audited.location === null)
+    verificationReasons.push('Missing location evidence');
+  else if (!audited.locationVerified)
+    verificationReasons.push('Unverified landmark (not in gazetteer)');
+  if (audited.confidence < 0.65)
+    verificationReasons.push('Low extraction confidence (< 0.65)');
   if (audit.hallucinationDetected) {
-    verificationReasons.push(`Auditor intercepted unsupported fields (${audit.hallucinatedFields.join(', ')})`);
+    verificationReasons.push(
+      `Auditor intercepted unsupported fields (${audit.hallucinatedFields.join(', ')})`,
+    );
   }
   return {
     needsVerification: verificationReasons.length > 0,
@@ -497,7 +553,11 @@ function runPlannerStage(
   securityFlags: SecurityFlags,
 ): { suggestions: ResourceSuggestion[]; plannerTrace: PipelineStageTrace } {
   const plannerStart = Date.now();
-  const suggestions = buildResourceSuggestions(maskedText, audited, securityFlags);
+  const suggestions = buildResourceSuggestions(
+    maskedText,
+    audited,
+    securityFlags,
+  );
   return {
     suggestions,
     plannerTrace: {
@@ -593,7 +653,9 @@ function buildIncidentRecord(params: {
     verificationReasons,
     verificationStatus: 'pending',
     operatorNotes: null,
-    clusterId: canonicalKey ? `cluster-${canonicalKey}-${hazardCategory}` : `cluster-${reportId}`,
+    clusterId: canonicalKey
+      ? `cluster-${canonicalKey}-${hazardCategory}`
+      : `cluster-${reportId}`,
     mergedCount: 1,
     mergedSources: [
       {
@@ -623,11 +685,18 @@ async function prepareTriagedDraft(
   const now = input.timestamp || new Date().toISOString();
   const reportId = input.id || `inc-${randomUUID().slice(0, 8)}`;
 
-  const { sanitizedText, securityFlags: initialSecurity } = sanitizeCitizenText(input.text);
+  const { sanitizedText, securityFlags: initialSecurity } = sanitizeCitizenText(
+    input.text,
+  );
   const { maskedText, metadata: piiMetadata } = maskPII(sanitizedText);
 
-  const { rawExtracted, initialCanonicalKey, pipelineMode, securityFlags, extractorTrace } =
-    await runExtractorStage(maskedText, initialSecurity, options);
+  const {
+    rawExtracted,
+    initialCanonicalKey,
+    pipelineMode,
+    securityFlags,
+    extractorTrace,
+  } = await runExtractorStage(maskedText, initialSecurity, options);
 
   // Run Auditor grounding checks before Prioritizer/Deduper so fabricated fields never propagate.
   const auditorStart = Date.now();
@@ -645,14 +714,25 @@ async function prepareTriagedDraft(
     warnings: audit.correctionsApplied,
   };
 
-  const { priorityScore, prioritizerTrace } = runPrioritizerStage(audited, securityFlags);
+  const { priorityScore, prioritizerTrace } = runPrioritizerStage(
+    audited,
+    securityFlags,
+  );
   const { needsVerification, verificationReasons } = collectVerificationReasons(
     securityFlags,
     audited,
     audit,
   );
-  const { suggestions, plannerTrace } = runPlannerStage(maskedText, audited, securityFlags);
-  const { hazardCategory, deduperTrace } = runDeduperStage(maskedText, audited, canonicalKey);
+  const { suggestions, plannerTrace } = runPlannerStage(
+    maskedText,
+    audited,
+    securityFlags,
+  );
+  const { hazardCategory, deduperTrace } = runDeduperStage(
+    maskedText,
+    audited,
+    canonicalKey,
+  );
 
   const record = buildIncidentRecord({
     reportId,
@@ -667,7 +747,13 @@ async function prepareTriagedDraft(
     canonicalKey,
     hazardCategory,
     suggestions,
-    pipelineTrace: [extractorTrace, prioritizerTrace, deduperTrace, plannerTrace, auditorTrace],
+    pipelineTrace: [
+      extractorTrace,
+      prioritizerTrace,
+      deduperTrace,
+      plannerTrace,
+      auditorTrace,
+    ],
     audit,
     pipelineMode,
   });
@@ -706,7 +792,11 @@ export async function triageMessage(
   if (store.getEpoch() !== startEpoch) {
     return draft.record;
   }
-  return store.addOrMerge(draft.record, draft.canonicalKey, draft.hazardCategory).record;
+  return store.addOrMerge(
+    draft.record,
+    draft.canonicalKey,
+    draft.hazardCategory,
+  ).record;
 }
 
 export async function triageBatch(
@@ -724,7 +814,10 @@ export async function triageBatch(
     if (store.getEpoch() !== startEpoch) {
       results.push(draft.record);
     } else {
-      results.push(store.addOrMerge(draft.record, draft.canonicalKey, draft.hazardCategory).record);
+      results.push(
+        store.addOrMerge(draft.record, draft.canonicalKey, draft.hazardCategory)
+          .record,
+      );
     }
   }
   return results;

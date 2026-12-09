@@ -58,7 +58,8 @@ export default function App({
   const [pipelineMode, setPipelineMode] = useState<'gemini' | 'fallback'>(
     'fallback',
   );
-  const [incidents, setIncidents] = useState<IncidentRecord[]>(initialIncidents);
+  const [incidents, setIncidents] =
+    useState<IncidentRecord[]>(initialIncidents);
   const [stats, setStats] = useState<QueueStats | null>(null);
   const [isLoading, setIsLoading] = useState(initialIncidents.length === 0);
   const [loadError, setLoadError] = useState<string | null>(null);

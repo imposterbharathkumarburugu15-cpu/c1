@@ -152,7 +152,9 @@ export function IngestionPanel({
         }
         const combined = transcripts.filter(Boolean).join(' ');
         if (combined) {
-          setText((prev) => (prev.trim() ? `${prev.trim()} ${combined}` : combined));
+          setText((prev) =>
+            prev.trim() ? `${prev.trim()} ${combined}` : combined,
+          );
           setUsedVoice(true);
         }
       };
@@ -194,7 +196,9 @@ export function IngestionPanel({
       setUsedVoice(false);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to triage reports. Try again.',
+        err instanceof Error
+          ? err.message
+          : 'Unable to triage reports. Try again.',
       );
     } finally {
       setIsSubmitting(false);
@@ -203,7 +207,9 @@ export function IngestionPanel({
 
   const handlePresetClick = (presetText: string) => {
     setErrorMsg(null);
-    setText((prev) => (prev.trim() ? `${prev.trim()}\n${presetText}` : presetText));
+    setText((prev) =>
+      prev.trim() ? `${prev.trim()}\n${presetText}` : presetText,
+    );
   };
 
   return (
@@ -298,7 +304,9 @@ export function IngestionPanel({
           )}
 
           <div className="presets-row">
-            <span className="presets-label">{strings.ingestion.presetsLabel}</span>
+            <span className="presets-label">
+              {strings.ingestion.presetsLabel}
+            </span>
             {QUICK_PRESETS.map((preset) => (
               <button
                 key={preset.id}

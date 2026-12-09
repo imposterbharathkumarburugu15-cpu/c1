@@ -56,7 +56,10 @@ export function buildPlannerPrompt(incidentSummaryJson: string): string {
   ].join('\n');
 }
 
-export function buildAuditorPrompt(maskedSanitizedText: string, extractedJson: string): string {
+export function buildAuditorPrompt(
+  maskedSanitizedText: string,
+  extractedJson: string,
+): string {
   const safeText = escapeForPromptDelimiter(maskedSanitizedText);
   return [
     `CrisisSense Auditor (${PROMPT_VERSIONS.Auditor}):`,

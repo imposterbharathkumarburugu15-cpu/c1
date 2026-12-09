@@ -11,18 +11,98 @@ const SELF_INTRO_RE =
 
 // Emergency status words, prepositions, and Bengal sector place tokens that must never be masked as names.
 const NON_NAME_STOPLIST = new Set([
-  'trapped', 'bleeding', 'stuck', 'injured', 'drowning', 'calling', 'here', 'near',
-  'at', 'in', 'on', 'from', 'safe', 'scared', 'alone', 'help', 'helping', 'flooded',
-  'water', 'station', 'sector', 'bridge', 'hospital', 'phasa', 'phas', 'ghayal',
-  'atke', 'bhese', 'bimar', 'pregnant', 'elderly', 'stranded', 'missing', 'waiting',
-  'urgent', 'emergency', 'resident', 'citizen', 'reporting', 'sending', 'panicking',
-  'salt', 'lake', 'howrah', 'park', 'circus', 'gariahat', 'ballygunge', 'jadavpur',
-  'behala', 'tollygunge', 'sealdah', 'dum', 'barrackpore', 'canning', 'kakdwip',
-  'gosaba', 'sagar', 'island', 'digha', 'contai', 'haldia', 'basirhat', 'hasnabad',
-  'diamond', 'harbour', 'uluberia', 'kalyani', 'vidyasagar', 'setu', 'babughat',
-  'kharagpur', 'midnapore', 'tamluk', 'baruipur', 'sonarpur', 'bidhannagar',
-  'kalighat', 'shyambazar', 'sundarbans', 'kolkata', 'bengal', 'ward', 'ghat',
-  'road', 'street', 'block', 'lane', 'camp', 'school', 'roof', 'house',
+  'trapped',
+  'bleeding',
+  'stuck',
+  'injured',
+  'drowning',
+  'calling',
+  'here',
+  'near',
+  'at',
+  'in',
+  'on',
+  'from',
+  'safe',
+  'scared',
+  'alone',
+  'help',
+  'helping',
+  'flooded',
+  'water',
+  'station',
+  'sector',
+  'bridge',
+  'hospital',
+  'phasa',
+  'phas',
+  'ghayal',
+  'atke',
+  'bhese',
+  'bimar',
+  'pregnant',
+  'elderly',
+  'stranded',
+  'missing',
+  'waiting',
+  'urgent',
+  'emergency',
+  'resident',
+  'citizen',
+  'reporting',
+  'sending',
+  'panicking',
+  'salt',
+  'lake',
+  'howrah',
+  'park',
+  'circus',
+  'gariahat',
+  'ballygunge',
+  'jadavpur',
+  'behala',
+  'tollygunge',
+  'sealdah',
+  'dum',
+  'barrackpore',
+  'canning',
+  'kakdwip',
+  'gosaba',
+  'sagar',
+  'island',
+  'digha',
+  'contai',
+  'haldia',
+  'basirhat',
+  'hasnabad',
+  'diamond',
+  'harbour',
+  'uluberia',
+  'kalyani',
+  'vidyasagar',
+  'setu',
+  'babughat',
+  'kharagpur',
+  'midnapore',
+  'tamluk',
+  'baruipur',
+  'sonarpur',
+  'bidhannagar',
+  'kalighat',
+  'shyambazar',
+  'sundarbans',
+  'kolkata',
+  'bengal',
+  'ward',
+  'ghat',
+  'road',
+  'street',
+  'block',
+  'lane',
+  'camp',
+  'school',
+  'roof',
+  'house',
 ]);
 
 export function maskPII(rawText: string): {
@@ -33,7 +113,11 @@ export function maskPII(rawText: string): {
   let redactedCount = 0;
   const types = new Set<PIIType>();
 
-  const replaceAndTrack = (pattern: RegExp, replacement: string, type: PIIType): void => {
+  const replaceAndTrack = (
+    pattern: RegExp,
+    replacement: string,
+    type: PIIType,
+  ): void => {
     maskedText = maskedText.replace(pattern, () => {
       redactedCount += 1;
       types.add(type);
@@ -46,24 +130,27 @@ export function maskPII(rawText: string): {
   replaceAndTrack(PAN_RE, '[REDACTED_ID]', 'pan_id');
   replaceAndTrack(PHONE_RE, '[REDACTED_PHONE]', 'phone');
 
-  maskedText = maskedText.replace(SELF_INTRO_RE, (fullMatch, prefix: string, candidate: string) => {
-    const tokens = candidate.trim().split(/\s+/);
-    const first = tokens[0];
-    if (!first || NON_NAME_STOPLIST.has(first.toLowerCase())) {
-      return fullMatch;
-    }
+  maskedText = maskedText.replace(
+    SELF_INTRO_RE,
+    (fullMatch, prefix: string, candidate: string) => {
+      const tokens = candidate.trim().split(/\s+/);
+      const first = tokens[0];
+      if (!first || NON_NAME_STOPLIST.has(first.toLowerCase())) {
+        return fullMatch;
+      }
 
-    const second = tokens[1];
-    if (second && NON_NAME_STOPLIST.has(second.toLowerCase())) {
+      const second = tokens[1];
+      if (second && NON_NAME_STOPLIST.has(second.toLowerCase())) {
+        redactedCount += 1;
+        types.add('personal_name');
+        return `${prefix} [REDACTED_NAME] ${second}`;
+      }
+
       redactedCount += 1;
       types.add('personal_name');
-      return `${prefix} [REDACTED_NAME] ${second}`;
-    }
-
-    redactedCount += 1;
-    types.add('personal_name');
-    return `${prefix} [REDACTED_NAME]`;
-  });
+      return `${prefix} [REDACTED_NAME]`;
+    },
+  );
 
   return {
     maskedText,

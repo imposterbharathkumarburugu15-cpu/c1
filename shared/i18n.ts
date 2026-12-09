@@ -1,4 +1,8 @@
-import type { UILanguage, UrgencyLevel, VerificationStatus } from './schemas.js';
+import type {
+  UILanguage,
+  UrgencyLevel,
+  VerificationStatus,
+} from './schemas.js';
 
 export interface UIStrings {
   appName: string;
@@ -149,7 +153,8 @@ export interface UIStrings {
 export const UI_STRINGS: Record<UILanguage, UIStrings> = {
   en: {
     appName: 'CrisisSense',
-    appSubtitle: 'AI Emergency Triage Command Center — Coastal & Deltaic Bengal Sector',
+    appSubtitle:
+      'AI Emergency Triage Command Center — Coastal & Deltaic Bengal Sector',
     safetyBanner: {
       title: 'Decision-Support Prototype Only',
       body: 'Not an official emergency dispatch service. All AI extractions, priority scores, and resource suggestions require human operator verification before action.',
@@ -164,14 +169,16 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
     },
     ingestion: {
       heading: 'Citizen Message Intake',
-      subheading: 'Paste single report or bulk feed (separate reports by new lines or ---)',
+      subheading:
+        'Paste single report or bulk feed (separate reports by new lines or ---)',
       placeholder:
         'Paste English, Hindi, Hinglish, Bengali, or Banglish distress reports (up to 50 per batch)...',
       submitButton: 'Triage Reports',
       submitting: 'Triaging...',
       voiceButton: 'Voice Input',
       voiceListening: 'Listening... Click to stop',
-      voiceUnsupported: 'Voice input unavailable in this browser; type or paste text instead.',
+      voiceUnsupported:
+        'Voice input unavailable in this browser; type or paste text instead.',
       presetsLabel: 'Quick Samples:',
       bulkHint: 'Up to 50 reports per batch. PII is masked automatically.',
       errorEmpty: 'Enter at least one citizen message before triaging.',
@@ -196,7 +203,8 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
         verified: 'Confirmed',
         rejected: 'Rejected',
       },
-      emptyState: 'No incidents in this view. Submit reports or start Simulate Night.',
+      emptyState:
+        'No incidents in this view. Submit reports or start Simulate Night.',
       needsVerificationBanner: 'Needs human verification',
       reasonLabel: 'Triage Reason',
       locationLabel: 'Location',
@@ -330,7 +338,8 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
       voiceListening: 'सुन रहे हैं... रोकने के लिए क्लिक करें',
       voiceUnsupported: 'इस ब्राउज़र में वॉइस इनपुट उपलब्ध नहीं है; कृपया संदेश टाइप करें।',
       presetsLabel: 'त्वरित नमूने:',
-      bulkHint: 'प्रति बैच अधिकतम 50 रिपोर्ट। व्यक्तिगत पहचान (PII) स्वतः छिपाई जाती है।',
+      bulkHint:
+        'प्रति बैच अधिकतम 50 रिपोर्ट। व्यक्तिगत पहचान (PII) स्वतः छिपाई जाती है।',
       errorEmpty: 'कृपया ट्राइएज से पहले कम से कम एक संदेश दर्ज करें।',
     },
     simulateNight: {
@@ -477,7 +486,8 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
     },
     ingestion: {
       heading: 'নাগরিক বার্তা গ্রহণ',
-      subheading: 'একটি বা একাধিক বার্তা পেস্ট করুন (নতুন লাইন বা --- দিয়ে আলাদা করুন)',
+      subheading:
+        'একটি বা একাধিক বার্তা পেস্ট করুন (নতুন লাইন বা --- দিয়ে আলাদা করুন)',
       placeholder:
         'ইংরেজি, হিন্দি, হিংলিশ, বাংলা বা বাংলিশ জরুরি বার্তা লিখুন বা পেস্ট করুন (সর্বোচ্চ ৫০টি)...',
       submitButton: 'ট্রায়াজ করুন',
@@ -486,7 +496,8 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
       voiceListening: 'শুনছি... থামাতে ক্লিক করুন',
       voiceUnsupported: 'এই ব্রাউজারে ভয়েস ইনপুট সমর্থিত নয়; অনুগ্রহ করে টাইপ করুন।',
       presetsLabel: 'দ্রুত নমুনা:',
-      bulkHint: 'প্রতি ব্যাচে সর্বোচ্চ ৫০টি বার্তা। ব্যক্তিগত তথ্য (PII) স্বয়ংক্রিয়ভাবে মাস্ক হয়।',
+      bulkHint:
+        'প্রতি ব্যাচে সর্বোচ্চ ৫০টি বার্তা। ব্যক্তিগত তথ্য (PII) স্বয়ংক্রিয়ভাবে মাস্ক হয়।',
       errorEmpty: 'ট্রায়াজ করার আগে অন্তত একটি বার্তা লিখুন।',
     },
     simulateNight: {

@@ -76,11 +76,19 @@ export function PipelineDrawer({
         const active = document.activeElement as HTMLElement | null;
 
         if (event.shiftKey) {
-          if (!active || active === first || !dialogRef.current?.contains(active)) {
+          if (
+            !active ||
+            active === first ||
+            !dialogRef.current?.contains(active)
+          ) {
             event.preventDefault();
             last.focus();
           }
-        } else if (!active || active === last || !dialogRef.current?.contains(active)) {
+        } else if (
+          !active ||
+          active === last ||
+          !dialogRef.current?.contains(active)
+        ) {
           event.preventDefault();
           first.focus();
         }
@@ -160,9 +168,7 @@ export function PipelineDrawer({
               </span>
             </div>
 
-            <div>
-              {auditorClean ? d.auditorPassed : d.auditorCorrected}
-            </div>
+            <div>{auditorClean ? d.auditorPassed : d.auditorCorrected}</div>
             <div>{audit.auditNotes}</div>
 
             {audit.correctionsApplied.length > 0 && (

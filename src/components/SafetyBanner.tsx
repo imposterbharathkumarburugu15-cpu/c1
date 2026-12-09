@@ -10,11 +10,7 @@ export function SafetyBanner({ uiLang }: SafetyBannerProps) {
   const strings = UI_STRINGS[uiLang].safetyBanner;
 
   return (
-    <div
-      className="safety-banner"
-      role="region"
-      aria-label={strings.title}
-    >
+    <div className="safety-banner" role="region" aria-label={strings.title}>
       <div className="safety-banner-inner">
         <ShieldAlert
           size={18}

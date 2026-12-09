@@ -3,7 +3,7 @@ import type { Coordinates } from './schemas.js';
 export const SECTOR_BOUNDS = {
   minLat: 21.45,
   maxLat: 23.15,
-  minLng: 87.20,
+  minLng: 87.2,
   maxLng: 89.05,
   name: 'Coastal & Deltaic Bengal Flood/Cyclone Sector',
 } as const;
@@ -67,28 +67,54 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     name: 'Gariahat',
     district: 'Kolkata',
     coordinates: { lat: 22.5177, lng: 88.3654 },
-    aliases: ['gariahat', 'gariahat crossing', 'गरियाहाट', 'গড়িয়াহাট', 'গড়িয়াহাটে'],
+    aliases: [
+      'gariahat',
+      'gariahat crossing',
+      'गरियाहाट',
+      'গড়িয়াহাট',
+      'গড়িয়াহাটে',
+    ],
   },
   {
     canonicalKey: 'ballygunge',
     name: 'Ballygunge',
     district: 'Kolkata',
-    coordinates: { lat: 22.5280, lng: 88.3659 },
-    aliases: ['ballygunge', 'ballygunge station', 'baliganj', 'बालीगंज', 'বালিগঞ্জ'],
+    coordinates: { lat: 22.528, lng: 88.3659 },
+    aliases: [
+      'ballygunge',
+      'ballygunge station',
+      'baliganj',
+      'बालीगंज',
+      'বালিগঞ্জ',
+    ],
   },
   {
     canonicalKey: 'jadavpur',
     name: 'Jadavpur',
     district: 'Kolkata',
     coordinates: { lat: 22.4955, lng: 88.3709 },
-    aliases: ['jadavpur', 'jadavpur 8b', 'jadabpur', 'जादवपुर', 'যাদবপুর', 'যাদবপুরে'],
+    aliases: [
+      'jadavpur',
+      'jadavpur 8b',
+      'jadabpur',
+      'जादवपुर',
+      'যাদবপুর',
+      'যাদবপুরে',
+    ],
   },
   {
     canonicalKey: 'behala',
     name: 'Behala',
     district: 'Kolkata',
     coordinates: { lat: 22.4981, lng: 88.3111 },
-    aliases: ['behala', 'behala chowrasta', 'behala sakherbazar', 'बेहाला', 'বেহালা', 'বেহালায়'],
+    aliases: [
+      'behala',
+      'behala chowrasta',
+      'behala sakherbazar',
+      'बेहाला',
+      'বেহালা',
+      'বেহালায়',
+    ],
   },
   {
     canonicalKey: 'tollygunge',
@@ -101,14 +127,21 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     canonicalKey: 'sealdah',
     name: 'Sealdah',
     district: 'Kolkata',
-    coordinates: { lat: 22.5670, lng: 88.3702 },
-    aliases: ['sealdah', 'sealdah station', 'sialdah', 'सियालदह', 'শিয়ালদহ', 'শিয়ালদা'],
+    coordinates: { lat: 22.567, lng: 88.3702 },
+    aliases: [
+      'sealdah',
+      'sealdah station',
+      'sialdah',
+      'सियालदह',
+      'শিয়ালদহ',
+      'শিয়ালদা',
+    ],
   },
   {
     canonicalKey: 'dum-dum',
     name: 'Dum Dum',
     district: 'North 24 Parganas',
-    coordinates: { lat: 22.6220, lng: 88.4197 },
+    coordinates: { lat: 22.622, lng: 88.4197 },
     aliases: ['dum dum', 'dumdum', 'nagerbazar', 'दमदम', 'দমদম', 'দমদমে'],
   },
   {
@@ -123,13 +156,20 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     name: 'Canning',
     district: 'South 24 Parganas',
     coordinates: { lat: 22.3104, lng: 88.6579 },
-    aliases: ['canning', 'canning town', 'port canning', 'कैनिंग', 'ক্যানিং', 'ক্যানিংয়ে'],
+    aliases: [
+      'canning',
+      'canning town',
+      'port canning',
+      'कैनिंग',
+      'ক্যানিং',
+      'ক্যানিংয়ে',
+    ],
   },
   {
     canonicalKey: 'kakdwip',
     name: 'Kakdwip',
     district: 'South 24 Parganas',
-    coordinates: { lat: 21.8760, lng: 88.1853 },
+    coordinates: { lat: 21.876, lng: 88.1853 },
     aliases: ['kakdwip', 'kakdweep', 'काकद्वीप', 'কাকদ্বীপ', 'কাকদ্বীপে'],
   },
   {
@@ -137,14 +177,30 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     name: 'Gosaba',
     district: 'South 24 Parganas',
     coordinates: { lat: 22.1652, lng: 88.8079 },
-    aliases: ['gosaba', 'sundarbans', 'sundarban', 'गोसाबा', 'सुंदरबन', 'গোসাবা', 'সুন্দরবন', 'গোসাবায়'],
+    aliases: [
+      'gosaba',
+      'sundarbans',
+      'sundarban',
+      'गोसाबा',
+      'सुंदरबन',
+      'গোসাবা',
+      'সুন্দরবন',
+      'গোসাবায়',
+    ],
   },
   {
     canonicalKey: 'sagar-island',
     name: 'Sagar Island',
     district: 'South 24 Parganas',
     coordinates: { lat: 21.6524, lng: 88.0753 },
-    aliases: ['sagar island', 'gangasagar', 'गंगासागर', 'सागर द्वीप', 'সাগর দ্বীপ', 'গঙ্গাসাগর'],
+    aliases: [
+      'sagar island',
+      'gangasagar',
+      'गंगासागर',
+      'सागर द्वीप',
+      'সাগর দ্বীপ',
+      'গঙ্গাসাগর',
+    ],
   },
   {
     canonicalKey: 'digha',
@@ -186,7 +242,12 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     name: 'Diamond Harbour',
     district: 'South 24 Parganas',
     coordinates: { lat: 22.1927, lng: 88.1895 },
-    aliases: ['diamond harbour', 'diamond harbor', 'डायमंड हार्बर', 'ডায়মন্ড হারবার'],
+    aliases: [
+      'diamond harbour',
+      'diamond harbor',
+      'डायमंड हार्बर',
+      'ডায়মন্ড হারবার',
+    ],
   },
   {
     canonicalKey: 'uluberia',
@@ -226,7 +287,7 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     canonicalKey: 'kharagpur',
     name: 'Kharagpur',
     district: 'Paschim Medinipur',
-    coordinates: { lat: 22.3460, lng: 87.2320 },
+    coordinates: { lat: 22.346, lng: 87.232 },
     aliases: ['kharagpur', 'खड़गपुर', 'খড়গপুর'],
   },
   {
@@ -234,7 +295,13 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     name: 'Midnapore Town',
     district: 'Paschim Medinipur',
     coordinates: { lat: 22.4257, lng: 87.3199 },
-    aliases: ['midnapore town', 'midnapore', 'medinipur', 'मेदिनीपुर', 'মেদিনীপুর'],
+    aliases: [
+      'midnapore town',
+      'midnapore',
+      'medinipur',
+      'मेदिनीपुर',
+      'মেদিনীপুর',
+    ],
   },
   {
     canonicalKey: 'tamluk',
@@ -261,7 +328,7 @@ export const GAZETTEER_PLACES: ReadonlyArray<GazetteerPlace> = [
     canonicalKey: 'kalighat',
     name: 'Kalighat',
     district: 'Kolkata',
-    coordinates: { lat: 22.5203, lng: 88.3420 },
+    coordinates: { lat: 22.5203, lng: 88.342 },
     aliases: ['kalighat', 'कालीघाट', 'কালীঘাট'],
   },
   {
@@ -352,14 +419,73 @@ export const VAGUE_LOCATION_WORDS: ReadonlySet<string> = new Set([
 ]);
 
 const VAGUE_LOCATION_FILLER_TOKENS = new Set([
-  'my', 'our', 'the', 'a', 'an', 'this', 'that', 'near', 'beside', 'behind',
-  'opposite', 'outside', 'inside', 'at', 'in', 'on', 'by', 'from', 'to',
-  'big', 'small', 'old', 'new', 'banyan', 'tree', 'house', 'home', 'here',
-  'there', 'nearby', 'somewhere', 'unknown', 'unspecified', 'missing', 'na',
-  'none', 'null', 'undefined', 'water', 'tank', 'road', 'main', 'street',
-  'roof', 'terrace', 'ground', 'first', 'floor', 'local', 'area',
-  'ghar', 'mera', 'mere', 'hamara', 'hamare', 'ke', 'bahar', 'paas', 'pass',
-  'bari', 'amar', 'amader', 'barir', 'samne', 'kache', 'ghor', 'ghorer',
+  'my',
+  'our',
+  'the',
+  'a',
+  'an',
+  'this',
+  'that',
+  'near',
+  'beside',
+  'behind',
+  'opposite',
+  'outside',
+  'inside',
+  'at',
+  'in',
+  'on',
+  'by',
+  'from',
+  'to',
+  'big',
+  'small',
+  'old',
+  'new',
+  'banyan',
+  'tree',
+  'house',
+  'home',
+  'here',
+  'there',
+  'nearby',
+  'somewhere',
+  'unknown',
+  'unspecified',
+  'missing',
+  'na',
+  'none',
+  'null',
+  'undefined',
+  'water',
+  'tank',
+  'road',
+  'main',
+  'street',
+  'roof',
+  'terrace',
+  'ground',
+  'first',
+  'floor',
+  'local',
+  'area',
+  'ghar',
+  'mera',
+  'mere',
+  'hamara',
+  'hamare',
+  'ke',
+  'bahar',
+  'paas',
+  'pass',
+  'bari',
+  'amar',
+  'amader',
+  'barir',
+  'samne',
+  'kache',
+  'ghor',
+  'ghorer',
 ]);
 
 function matchesAlias(normalizedText: string, entry: AliasEntry): boolean {
@@ -368,7 +494,10 @@ function matchesAlias(normalizedText: string, entry: AliasEntry): boolean {
     const re = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i');
     return re.test(normalizedText);
   }
-  const re = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`, 'u');
+  const re = new RegExp(
+    `(?<![\\p{L}\\p{M}\\p{N}])${escaped}(?![\\p{L}\\p{M}\\p{N}])`,
+    'u',
+  );
   return re.test(normalizedText);
 }
 
@@ -401,10 +530,16 @@ export function isVagueLocation(value: string | null): boolean {
   }
 
   const tokens = normalized.split(/[\s,/]+/).filter(Boolean);
-  return tokens.length > 0 && tokens.every((tok) => VAGUE_LOCATION_FILLER_TOKENS.has(tok));
+  return (
+    tokens.length > 0 &&
+    tokens.every((tok) => VAGUE_LOCATION_FILLER_TOKENS.has(tok))
+  );
 }
 
-export function textContainsPlaceAlias(text: string, placeNameOrKey: string): boolean {
+export function textContainsPlaceAlias(
+  text: string,
+  placeNameOrKey: string,
+): boolean {
   const normalizedText = text.trim().toLowerCase();
   const needle = placeNameOrKey.trim().toLowerCase();
   if (!normalizedText || !needle) return false;
@@ -418,7 +553,9 @@ export function textContainsPlaceAlias(text: string, placeNameOrKey: string): bo
   if (!place) return false;
 
   return SORTED_ALIASES.some(
-    (entry) => entry.place.canonicalKey === place.canonicalKey && matchesAlias(normalizedText, entry),
+    (entry) =>
+      entry.place.canonicalKey === place.canonicalKey &&
+      matchesAlias(normalizedText, entry),
   );
 }
 
@@ -428,7 +565,9 @@ export interface VerifiedLocationMatch {
   canonicalKey: string;
 }
 
-export function lookupVerifiedLocation(text: string): VerifiedLocationMatch | null {
+export function lookupVerifiedLocation(
+  text: string,
+): VerifiedLocationMatch | null {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return null;
 

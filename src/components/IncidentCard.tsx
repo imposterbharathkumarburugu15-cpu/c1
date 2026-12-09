@@ -294,7 +294,8 @@ export function IncidentCard({
               {incident.mergedSources.map((src) => (
                 <li key={src.reportId} className="merged-source-item">
                   <div className="mono-data ingestion-hint">
-                    {formatShortTime(src.receivedAt)} · {src.language.toUpperCase()}
+                    {formatShortTime(src.receivedAt)} ·{' '}
+                    {src.language.toUpperCase()}
                   </div>
                   <div>{src.maskedText}</div>
                 </li>
@@ -352,10 +353,7 @@ export function IncidentCard({
         </div>
       )}
 
-      <div
-        className="card-actions-row"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="card-actions-row" onClick={(e) => e.stopPropagation()}>
         <div className="card-verify-buttons">
           <button
             type="button"

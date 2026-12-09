@@ -9,7 +9,11 @@ import { SafetyBanner } from '../src/components/SafetyBanner.js';
 import { evaluateTrustMetrics } from '../server/services/evaluator.js';
 import { IncidentStore } from '../server/services/incidentStore.js';
 import { triageMessage } from '../server/services/triagePipeline.js';
-import { UI_STRINGS, type IncidentRecord, type UILanguage } from '../shared/index.js';
+import {
+  UI_STRINGS,
+  type IncidentRecord,
+  type UILanguage,
+} from '../shared/index.js';
 
 async function buildSampleIncidents(): Promise<{
   verified: IncidentRecord;
@@ -87,9 +91,15 @@ describe('CrisisSense UI SSR & Accessibility', () => {
         }),
       );
 
-      expect(commandHtml).toContain(escapeHtml(UI_STRINGS[lang].safetyBanner.title));
-      expect(commandHtml).toContain(escapeHtml(UI_STRINGS[lang].safetyBanner.body));
-      expect(commandHtml).toContain(escapeHtml(UI_STRINGS[lang].aria.skipToWorkspace));
+      expect(commandHtml).toContain(
+        escapeHtml(UI_STRINGS[lang].safetyBanner.title),
+      );
+      expect(commandHtml).toContain(
+        escapeHtml(UI_STRINGS[lang].safetyBanner.body),
+      );
+      expect(commandHtml).toContain(
+        escapeHtml(UI_STRINGS[lang].aria.skipToWorkspace),
+      );
       expect(commandHtml).toContain('aria-live="polite"');
       expect(commandHtml).not.toMatch(/\sstyle="/i);
 
@@ -102,7 +112,9 @@ describe('CrisisSense UI SSR & Accessibility', () => {
         }),
       );
 
-      expect(trustHtml).toContain(escapeHtml(UI_STRINGS[lang].trustPanel.title));
+      expect(trustHtml).toContain(
+        escapeHtml(UI_STRINGS[lang].trustPanel.title),
+      );
       expect(trustHtml).not.toMatch(/\sstyle="/i);
     }
   });
@@ -132,12 +144,16 @@ describe('CrisisSense UI SSR & Accessibility', () => {
     // Only 1 verified non-rejected pin should be plotted on SVG
     const pinMatches = html.match(/class="map-pin-group/g) ?? [];
     expect(pinMatches).toHaveLength(1);
-    expect(html).toContain(`aria-label="${UI_STRINGS.en.map.pinAriaPrefix} Salt Lake Sector V`);
+    expect(html).toContain(
+      `aria-label="${UI_STRINGS.en.map.pinAriaPrefix} Salt Lake Sector V`,
+    );
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('role="button"');
 
     // Rejected verified incident (Howrah Station) must NOT be plotted
-    expect(html).not.toContain(`${UI_STRINGS.en.map.pinAriaPrefix} Howrah Station`);
+    expect(html).not.toContain(
+      `${UI_STRINGS.en.map.pinAriaPrefix} Howrah Station`,
+    );
 
     // Unlocated/unverified list must contain the 2 non-rejected unplotted incidents
     expect(html).toContain(`${UI_STRINGS.en.map.legendVerified} (1)`);

@@ -4,8 +4,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app.js';
-import { IncidentStore, incidentStore } from '../server/services/incidentStore.js';
-import { triageBatch, triageMessage } from '../server/services/triagePipeline.js';
+import {
+  IncidentStore,
+  incidentStore,
+} from '../server/services/incidentStore.js';
+import {
+  triageBatch,
+  triageMessage,
+} from '../server/services/triagePipeline.js';
 import { maskPII, sanitizeCitizenText } from '../shared/index.js';
 import { IncidentMap } from '../src/components/IncidentMap.js';
 
@@ -113,7 +119,10 @@ describe('Adversarial boundary & regression probes', () => {
       prankOrInjectionSuspected: false,
     });
     const wardNum = await triageMessage(
-      { text: 'Flooding at Salt Lake Sector 5, ward 104, road blocked.', source: 'manual' },
+      {
+        text: 'Flooding at Salt Lake Sector 5, ward 104, road blocked.',
+        source: 'manual',
+      },
       store,
     );
     expect(wardNum.extracted.peopleCount).toBeNull();
@@ -162,8 +171,14 @@ describe('Adversarial boundary & regression probes', () => {
     // Identical null-location messages
     await triageBatch(
       [
-        { text: 'SOS! Water chest deep, 5 people trapped on roof, send rescue boat!', source: 'bulk' },
-        { text: 'SOS! Water chest deep, 5 people trapped on roof, send rescue boat!', source: 'bulk' },
+        {
+          text: 'SOS! Water chest deep, 5 people trapped on roof, send rescue boat!',
+          source: 'bulk',
+        },
+        {
+          text: 'SOS! Water chest deep, 5 people trapped on roof, send rescue boat!',
+          source: 'bulk',
+        },
       ],
       store,
       { forceFallback: true },
@@ -177,8 +192,14 @@ describe('Adversarial boundary & regression probes', () => {
     const hazStore = new IncidentStore();
     await triageBatch(
       [
-        { text: 'Salt Lake Sector V live electric pole sparking in water!', source: 'bulk' },
-        { text: 'Salt Lake Sector V 6 people trapped in floodwater, send rescue boat!', source: 'bulk' },
+        {
+          text: 'Salt Lake Sector V live electric pole sparking in water!',
+          source: 'bulk',
+        },
+        {
+          text: 'Salt Lake Sector V 6 people trapped in floodwater, send rescue boat!',
+          source: 'bulk',
+        },
       ],
       hazStore,
       { forceFallback: true },
@@ -188,13 +209,19 @@ describe('Adversarial boundary & regression probes', () => {
     // Rejected + new at verified Salt Lake Sector V
     const rejStore = new IncidentStore();
     const first = await triageMessage(
-      { text: 'Salt Lake Sector V 6 people trapped in floodwater, send rescue boat!', source: 'manual' },
+      {
+        text: 'Salt Lake Sector V 6 people trapped in floodwater, send rescue boat!',
+        source: 'manual',
+      },
       rejStore,
       { forceFallback: true },
     );
     rejStore.verifyIncident(first.id, { action: 'reject' });
     const second = await triageMessage(
-      { text: 'Bidhannagar Sector 5 3 people trapped in floodwater, send boat!', source: 'manual' },
+      {
+        text: 'Bidhannagar Sector 5 3 people trapped in floodwater, send boat!',
+        source: 'manual',
+      },
       rejStore,
       { forceFallback: true },
     );
@@ -210,8 +237,16 @@ describe('Adversarial boundary & regression probes', () => {
     abortErr.name = 'AbortError';
 
     const mocks: Array<() => Promise<unknown>> = [
-      async () => ({ ok: false, status: 429, json: async () => ({ error: 'rate limit' }) }),
-      async () => ({ ok: false, status: 500, json: async () => ({ error: 'server error' }) }),
+      async () => ({
+        ok: false,
+        status: 429,
+        json: async () => ({ error: 'rate limit' }),
+      }),
+      async () => ({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'server error' }),
+      }),
       async () => {
         throw abortErr;
       },
@@ -245,9 +280,14 @@ describe('Adversarial boundary & regression probes', () => {
     ];
 
     for (const mock of mocks) {
-      globalThis.fetch = vi.fn().mockImplementation(mock) as unknown as typeof fetch;
+      globalThis.fetch = vi
+        .fn()
+        .mockImplementation(mock) as unknown as typeof fetch;
       const rec = await triageMessage(
-        { text: 'Howrah Station flooded, 3 people trapped, send rescue boat!', source: 'manual' },
+        {
+          text: 'Howrah Station flooded, 3 people trapped, send rescue boat!',
+          source: 'manual',
+        },
         store,
       );
       expect(rec.pipelineMode).toBe('fallback');
@@ -282,8 +322,12 @@ describe('Adversarial boundary & regression probes', () => {
           operatorNotes: '<img src=x onerror=alert(1)> +91-98300-12345',
           edits: { peopleCount: 12, urgency: 'Critical' },
         }),
-      request(app).patch(`/api/incidents/${target.id}/verify`).send({ action: 'confirm' }),
-      request(app).patch('/api/incidents/does-not-exist/verify').send({ action: 'confirm' }),
+      request(app)
+        .patch(`/api/incidents/${target.id}/verify`)
+        .send({ action: 'confirm' }),
+      request(app)
+        .patch('/api/incidents/does-not-exist/verify')
+        .send({ action: 'confirm' }),
       request(app)
         .patch(`/api/incidents/${target.id}/verify`)
         .send({ action: 'edit', edits: { peopleCount: -1 } }),

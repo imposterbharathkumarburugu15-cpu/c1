@@ -1,4 +1,7 @@
-import { LLMExtractionOutputSchema, type LLMExtractionOutput } from '../../shared/index.js';
+import {
+  LLMExtractionOutputSchema,
+  type LLMExtractionOutput,
+} from '../../shared/index.js';
 import { buildExtractorPrompt } from '../prompts/registry.js';
 
 const GEMINI_TIMEOUT_MS = 8000;
@@ -25,13 +28,18 @@ export async function extractWithGemini(
 > {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    return { ok: false, reason: 'GEMINI_API_KEY not configured', durationMs: 0 };
+    return {
+      ok: false,
+      reason: 'GEMINI_API_KEY not configured',
+      durationMs: 0,
+    };
   }
 
   const start = Date.now();
   const model = getGeminiModel();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const { systemInstruction, userPrompt } = buildExtractorPrompt(maskedSanitizedText);
+  const { systemInstruction, userPrompt } =
+    buildExtractorPrompt(maskedSanitizedText);
 
   try {
     const response = await fetch(endpoint, {
@@ -53,7 +61,11 @@ export async function extractWithGemini(
 
     const durationMs = Date.now() - start;
     if (!response.ok) {
-      return { ok: false, reason: `Gemini HTTP ${response.status}`, durationMs };
+      return {
+        ok: false,
+        reason: `Gemini HTTP ${response.status}`,
+        durationMs,
+      };
     }
 
     const payload = (await response.json()) as {
@@ -67,15 +79,20 @@ export async function extractWithGemini(
     const parsedJson: unknown = JSON.parse(stripJsonFences(rawText));
     const validated = LLMExtractionOutputSchema.safeParse(parsedJson);
     if (!validated.success) {
-      return { ok: false, reason: 'Gemini output failed strict schema validation', durationMs };
+      return {
+        ok: false,
+        reason: 'Gemini output failed strict schema validation',
+        durationMs,
+      };
     }
 
     return { ok: true, data: validated.data, durationMs };
   } catch (err) {
     const durationMs = Date.now() - start;
-    const message = err instanceof Error && err.name === 'TimeoutError'
-      ? 'Gemini request timed out'
-      : 'Gemini request failed';
+    const message =
+      err instanceof Error && err.name === 'TimeoutError'
+        ? 'Gemini request timed out'
+        : 'Gemini request failed';
     return { ok: false, reason: message, durationMs };
   }
 }

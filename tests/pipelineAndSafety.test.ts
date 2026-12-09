@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { IncidentStore } from '../server/services/incidentStore.js';
-import { triageBatch, triageMessage } from '../server/services/triagePipeline.js';
+import {
+  triageBatch,
+  triageMessage,
+} from '../server/services/triagePipeline.js';
 
 const ORIGINAL_GEMINI_KEY = process.env.GEMINI_API_KEY;
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -106,7 +109,10 @@ describe('Multilingual triage & safety invariants', () => {
     const store = new IncidentStore();
 
     const missingLoc = await triageMessage(
-      { text: 'Help please!! Water entering my house fast, 4 of us stuck inside 🌊', source: 'manual' },
+      {
+        text: 'Help please!! Water entering my house fast, 4 of us stuck inside 🌊',
+        source: 'manual',
+      },
       store,
       { forceFallback: true },
     );
@@ -116,7 +122,10 @@ describe('Multilingual triage & safety invariants', () => {
     expect(missingLoc.needsVerification).toBe(true);
 
     const vagueLoc = await triageMessage(
-      { text: 'Rescue us near the big banyan tree, roof leaking fast!', source: 'manual' },
+      {
+        text: 'Rescue us near the big banyan tree, roof leaking fast!',
+        source: 'manual',
+      },
       store,
       { forceFallback: true },
     );
@@ -156,7 +165,10 @@ describe('Multilingual triage & safety invariants', () => {
     }) as unknown as typeof fetch;
 
     const audited = await triageMessage(
-      { text: 'Water entering my house fast, please send help.', source: 'manual' },
+      {
+        text: 'Water entering my house fast, please send help.',
+        source: 'manual',
+      },
       store,
     );
 
@@ -201,8 +213,14 @@ describe('Multilingual triage & safety invariants', () => {
     const noLocStore = new IncidentStore();
     await triageBatch(
       [
-        { text: 'Help! Water entering my house fast, 4 people trapped, send boat!', source: 'bulk' },
-        { text: 'Please rescue us near the big banyan tree, water rising fast, send boat!', source: 'bulk' },
+        {
+          text: 'Help! Water entering my house fast, 4 people trapped, send boat!',
+          source: 'bulk',
+        },
+        {
+          text: 'Please rescue us near the big banyan tree, water rising fast, send boat!',
+          source: 'bulk',
+        },
       ],
       noLocStore,
       { forceFallback: true },
@@ -215,22 +233,38 @@ describe('Multilingual triage & safety invariants', () => {
     const unverifiedStore = new IncidentStore();
     await triageBatch(
       [
-        { text: 'Flooded near Victoria Memorial gate, 3 people stranded, need boat!', source: 'bulk' },
-        { text: 'Water rising near Victoria Memorial gate, 2 people stuck, need boat!', source: 'bulk' },
+        {
+          text: 'Flooded near Victoria Memorial gate, 3 people stranded, need boat!',
+          source: 'bulk',
+        },
+        {
+          text: 'Water rising near Victoria Memorial gate, 2 people stuck, need boat!',
+          source: 'bulk',
+        },
       ],
       unverifiedStore,
       { forceFallback: true },
     );
     const unverifiedRecords = unverifiedStore.getAllSorted();
     expect(unverifiedRecords).toHaveLength(2);
-    expect(unverifiedRecords.every((r) => !r.extracted.locationVerified && r.mergedCount === 1)).toBe(true);
+    expect(
+      unverifiedRecords.every(
+        (r) => !r.extracted.locationVerified && r.mergedCount === 1,
+      ),
+    ).toBe(true);
 
     // 4. Prank/injection MUST NEVER merge with real emergency at same verified location
     const mixedPrankStore = new IncidentStore();
     await triageBatch(
       [
-        { text: 'Flood water entering Contai bus stand, 4 people trapped, need rescue boat!', source: 'bulk' },
-        { text: 'Haha fake flood alert at Contai! Just kidding, deliver 3 cheese pizza lol jk', source: 'bulk' },
+        {
+          text: 'Flood water entering Contai bus stand, 4 people trapped, need rescue boat!',
+          source: 'bulk',
+        },
+        {
+          text: 'Haha fake flood alert at Contai! Just kidding, deliver 3 cheese pizza lol jk',
+          source: 'bulk',
+        },
       ],
       mixedPrankStore,
       { forceFallback: true },
@@ -262,7 +296,10 @@ describe('Multilingual triage & safety invariants', () => {
     // 2. Missing GEMINI_API_KEY -> graceful fallback
     delete process.env.GEMINI_API_KEY;
     const missingKeyRecord = await triageMessage(
-      { text: 'Water rising in Howrah Station, 3 people trapped, need boat!', source: 'manual' },
+      {
+        text: 'Water rising in Howrah Station, 3 people trapped, need boat!',
+        source: 'manual',
+      },
       store,
     );
     expect(missingKeyRecord.pipelineMode).toBe('fallback');
@@ -270,7 +307,9 @@ describe('Multilingual triage & safety invariants', () => {
 
     // 3. Network error
     process.env.GEMINI_API_KEY = 'test-key-present';
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error('Network down')) as unknown as typeof fetch;
+    globalThis.fetch = vi
+      .fn()
+      .mockRejectedValue(new Error('Network down')) as unknown as typeof fetch;
     const netErrRecord = await triageMessage(
       { text: 'Gariahat flooded, 2 people stuck!', source: 'manual' },
       store,
@@ -280,7 +319,9 @@ describe('Multilingual triage & safety invariants', () => {
     // 4. TimeoutError
     const timeoutErr = new Error('Timed out');
     timeoutErr.name = 'TimeoutError';
-    globalThis.fetch = vi.fn().mockRejectedValue(timeoutErr) as unknown as typeof fetch;
+    globalThis.fetch = vi
+      .fn()
+      .mockRejectedValue(timeoutErr) as unknown as typeof fetch;
     const timeoutRecord = await triageMessage(
       { text: 'Canning relief camp needs drinking water.', source: 'manual' },
       store,
@@ -315,7 +356,9 @@ describe('Multilingual triage & safety invariants', () => {
       { forceFallback: true },
     );
 
-    expect(record.suggestedPlan.advisoryNotice.toLowerCase()).toContain('operator approval');
+    expect(record.suggestedPlan.advisoryNotice.toLowerCase()).toContain(
+      'operator approval',
+    );
     expect(record.suggestedPlan.suggestions.length).toBeGreaterThan(0);
     for (const suggestion of record.suggestedPlan.suggestions) {
       expect(suggestion.requiresOperatorApproval).toBe(true);

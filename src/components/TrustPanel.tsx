@@ -17,24 +17,29 @@ export function TrustPanel({ uiLang, initialReport = null }: TrustPanelProps) {
   const strings = UI_STRINGS[uiLang];
   const t = strings.trustPanel;
 
-  const [report, setReport] = useState<TrustMetricsReport | null>(initialReport);
+  const [report, setReport] = useState<TrustMetricsReport | null>(
+    initialReport,
+  );
   const [isLoading, setIsLoading] = useState(initialReport === null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const loadMetrics = useCallback(async (mode: 'deterministic' | 'live' = 'deterministic') => {
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const data = await fetchTrustMetrics(mode);
-      setReport(data);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to load trust metrics.',
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const loadMetrics = useCallback(
+    async (mode: 'deterministic' | 'live' = 'deterministic') => {
+      setIsLoading(true);
+      setErrorMsg(null);
+      try {
+        const data = await fetchTrustMetrics(mode);
+        setReport(data);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Unable to load trust metrics.',
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!initialReport) {

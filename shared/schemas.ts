@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-export const LanguageCodeSchema = z.enum(['en', 'hi', 'bn', 'mixed', 'unknown']);
+export const LanguageCodeSchema = z.enum([
+  'en',
+  'hi',
+  'bn',
+  'mixed',
+  'unknown',
+]);
 export type LanguageCode = z.infer<typeof LanguageCodeSchema>;
 
 export const UILanguageSchema = z.enum(['en', 'hi', 'bn']);
@@ -9,7 +15,12 @@ export type UILanguage = z.infer<typeof UILanguageSchema>;
 export const UrgencyLevelSchema = z.enum(['Critical', 'High', 'Medium', 'Low']);
 export type UrgencyLevel = z.infer<typeof UrgencyLevelSchema>;
 
-export const VerificationStatusSchema = z.enum(['pending', 'confirmed', 'edited', 'rejected']);
+export const VerificationStatusSchema = z.enum([
+  'pending',
+  'confirmed',
+  'edited',
+  'rejected',
+]);
 export type VerificationStatus = z.infer<typeof VerificationStatusSchema>;
 
 export const CoordinatesSchema = z.object({
@@ -56,7 +67,9 @@ export const ExtractedIncidentFieldsSchema = z.object({
   confidence: z.number().min(0).max(1),
   reason: z.string().min(1),
 });
-export type ExtractedIncidentFields = z.infer<typeof ExtractedIncidentFieldsSchema>;
+export type ExtractedIncidentFields = z.infer<
+  typeof ExtractedIncidentFieldsSchema
+>;
 
 export const LLMExtractionOutputSchema = z.object({
   language: LanguageCodeSchema,

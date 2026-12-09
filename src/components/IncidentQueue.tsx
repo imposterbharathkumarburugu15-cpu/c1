@@ -10,11 +10,7 @@ import { UI_STRINGS } from '../../shared/i18n.js';
 import { IncidentCard } from './IncidentCard.js';
 
 export type QueueFilter =
-  | 'all'
-  | 'pending'
-  | 'criticalHigh'
-  | 'verified'
-  | 'rejected';
+  'all' | 'pending' | 'criticalHigh' | 'verified' | 'rejected';
 
 interface IncidentQueueProps {
   incidents: IncidentRecord[];
@@ -234,11 +230,7 @@ export function IncidentQueue({
         {loadError && (
           <div className="status-message status-message--error" role="alert">
             <div>{loadError}</div>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={onRetryLoad}
-            >
+            <button type="button" className="btn btn-sm" onClick={onRetryLoad}>
               Retry
             </button>
           </div>

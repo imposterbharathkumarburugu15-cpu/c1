@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { TriageRequestSchema, VerifyActionSchema } from '../shared/index.js';
@@ -67,7 +71,10 @@ function configureMiddleware(app: express.Express): void {
 
   // Abuse protection: a general API limiter plus a stricter one for the expensive
   // trust-metrics endpoint (live mode fans out to Gemini once per eval case).
-  app.use('/api', createRateLimiter(120, 'Too many requests, please slow down'));
+  app.use(
+    '/api',
+    createRateLimiter(120, 'Too many requests, please slow down'),
+  );
   app.use(
     '/api/trust-metrics',
     createRateLimiter(6, 'Too many trust-metrics requests, please slow down'),
@@ -85,28 +92,40 @@ function registerHealthAndTriageRoutes(app: express.Express): void {
     });
   });
 
-  app.post('/api/triage', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const parsed = TriageRequestSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({
-          error: 'Invalid triage request payload',
-          details: parsed.error.flatten(),
-        });
-        return;
-      }
+  app.post(
+    '/api/triage',
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const parsed = TriageRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          res.status(400).json({
+            error: 'Invalid triage request payload',
+            details: parsed.error.flatten(),
+          });
+          return;
+        }
 
-      const incidents = await triageBatch(parsed.data.messages, incidentStore);
-      const anyGemini = incidents.some((item) => item.pipelineMode === 'gemini');
-      res.status(200).json({
-        incidents,
-        stats: incidentStore.getStats(),
-        mode: anyGemini ? 'gemini' : isGeminiConfigured() ? 'gemini' : 'fallback',
-      });
-    } catch (err) {
-      next(err);
-    }
-  });
+        const incidents = await triageBatch(
+          parsed.data.messages,
+          incidentStore,
+        );
+        const anyGemini = incidents.some(
+          (item) => item.pipelineMode === 'gemini',
+        );
+        res.status(200).json({
+          incidents,
+          stats: incidentStore.getStats(),
+          mode: anyGemini
+            ? 'gemini'
+            : isGeminiConfigured()
+              ? 'gemini'
+              : 'fallback',
+        });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 }
 
 /** Registers incident listing, human verification, and reset endpoints. */
@@ -118,29 +137,32 @@ function registerIncidentRoutes(app: express.Express): void {
     });
   });
 
-  app.patch('/api/incidents/:id/verify', (req: Request, res: Response): void => {
-    const parsed = VerifyActionSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({
-        error: 'Invalid verification action payload',
-        details: parsed.error.flatten(),
+  app.patch(
+    '/api/incidents/:id/verify',
+    (req: Request, res: Response): void => {
+      const parsed = VerifyActionSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid verification action payload',
+          details: parsed.error.flatten(),
+        });
+        return;
+      }
+
+      const rawId = req.params.id;
+      const id = Array.isArray(rawId) ? rawId[0] : rawId;
+      const incident = incidentStore.verifyIncident(id, parsed.data);
+      if (!incident) {
+        res.status(404).json({ error: 'Incident not found' });
+        return;
+      }
+
+      res.status(200).json({
+        incident,
+        stats: incidentStore.getStats(),
       });
-      return;
-    }
-
-    const rawId = req.params.id;
-    const id = Array.isArray(rawId) ? rawId[0] : rawId;
-    const incident = incidentStore.verifyIncident(id, parsed.data);
-    if (!incident) {
-      res.status(404).json({ error: 'Incident not found' });
-      return;
-    }
-
-    res.status(200).json({
-      incident,
-      stats: incidentStore.getStats(),
-    });
-  });
+    },
+  );
 
   app.delete('/api/incidents', (_req: Request, res: Response): void => {
     incidentStore.clear();
@@ -195,26 +217,32 @@ async function handleSimulateStep(
 
 /** Registers night-shift simulation and trust-metrics evaluation endpoints. */
 function registerSimulationAndMetricsRoutes(app: express.Express): void {
-  app.post('/api/simulate-night/reset', (_req: Request, res: Response): void => {
-    const sim = incidentStore.resetSimulate();
-    res.status(200).json({
-      ok: true,
-      ...sim,
-      stats: incidentStore.getStats(),
-    });
-  });
+  app.post(
+    '/api/simulate-night/reset',
+    (_req: Request, res: Response): void => {
+      const sim = incidentStore.resetSimulate();
+      res.status(200).json({
+        ok: true,
+        ...sim,
+        stats: incidentStore.getStats(),
+      });
+    },
+  );
 
   app.post('/api/simulate-night/step', handleSimulateStep);
 
-  app.get('/api/trust-metrics', async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const mode = req.query.mode === 'live' ? 'live' : 'deterministic';
-      const report = await evaluateTrustMetrics({ mode });
-      res.status(200).json(report);
-    } catch (err) {
-      next(err);
-    }
-  });
+  app.get(
+    '/api/trust-metrics',
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+      try {
+        const mode = req.query.mode === 'live' ? 'live' : 'deterministic';
+        const report = await evaluateTrustMetrics({ mode });
+        res.status(200).json(report);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 }
 
 /** Registers API 404, static SPA fallback, and global JSON error handlers. */
@@ -232,13 +260,15 @@ function registerStaticAndErrorHandlers(app: express.Express): void {
     });
   }
 
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
-    if (err instanceof SyntaxError) {
-      res.status(400).json({ error: 'Malformed JSON body' });
-      return;
-    }
-    res.status(500).json({ error: 'Internal server error' });
-  });
+  app.use(
+    (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
+      if (err instanceof SyntaxError) {
+        res.status(400).json({ error: 'Malformed JSON body' });
+        return;
+      }
+      res.status(500).json({ error: 'Internal server error' });
+    },
+  );
 }
 
 /** Creates and configures the Express application instance. */

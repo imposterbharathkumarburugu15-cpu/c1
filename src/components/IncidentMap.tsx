@@ -132,7 +132,10 @@ export function IncidentMap({
 
     for (const inc of incidents) {
       if (inc.verificationStatus === 'rejected') continue;
-      if (inc.extracted.locationVerified && inc.extracted.coordinates !== null) {
+      if (
+        inc.extracted.locationVerified &&
+        inc.extracted.coordinates !== null
+      ) {
         plotted.push(inc);
       } else {
         unplotted.push(inc);

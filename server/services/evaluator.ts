@@ -25,7 +25,10 @@ function safeDivide(numerator: number, denominator: number): number {
   return Math.min(1, Math.max(0, numerator / denominator));
 }
 
-function isPostAuditorHallucination(tc: EvalTestCase, record: IncidentRecord): boolean {
+function isPostAuditorHallucination(
+  tc: EvalTestCase,
+  record: IncidentRecord,
+): boolean {
   const { extracted } = record;
   if (!tc.expectedLocationPresent && extracted.location !== null) {
     return true;
@@ -53,24 +56,34 @@ function isLocationAccurate(tc: EvalTestCase, record: IncidentRecord): boolean {
   }
   if (tc.expectedCanonicalLocation !== null) {
     const extractedVerification = verifyLocationName(record.extracted.location);
-    if (!extractedVerification.locationVerified || extractedVerification.location === null) {
+    if (
+      !extractedVerification.locationVerified ||
+      extractedVerification.location === null
+    ) {
       return false;
     }
-    const expectedVerification = verifyLocationName(tc.expectedCanonicalLocation);
+    const expectedVerification = verifyLocationName(
+      tc.expectedCanonicalLocation,
+    );
     return (
       extractedVerification.location === tc.expectedCanonicalLocation ||
       (expectedVerification.canonicalKey !== null &&
-        extractedVerification.canonicalKey === expectedVerification.canonicalKey)
+        extractedVerification.canonicalKey ===
+          expectedVerification.canonicalKey)
     );
   }
   return true;
 }
 
-function isCriticalOrHigh(urgency: IncidentRecord['extracted']['urgency']): boolean {
+function isCriticalOrHigh(
+  urgency: IncidentRecord['extracted']['urgency'],
+): boolean {
   return urgency === 'Critical' || urgency === 'High';
 }
 
-function computeFalseMergeCount(results: ReadonlyArray<CaseEvaluationResult>): number {
+function computeFalseMergeCount(
+  results: ReadonlyArray<CaseEvaluationResult>,
+): number {
   const clusterMembers = new Map<string, CaseEvaluationResult[]>();
   const expectedGroupCounts = new Map<string, number>();
 
@@ -92,18 +105,26 @@ function computeFalseMergeCount(results: ReadonlyArray<CaseEvaluationResult>): n
   for (const { tc, record } of results) {
     const peers = clusterMembers.get(record.clusterId) ?? [];
     const expectedMaxGroupSize =
-      tc.expectedLocationPresent && !tc.expectedPrankOrSuspicious && tc.clusterGroup !== null
+      tc.expectedLocationPresent &&
+      !tc.expectedPrankOrSuspicious &&
+      tc.clusterGroup !== null
         ? (expectedGroupCounts.get(tc.clusterGroup) ?? 1)
         : 1;
 
     // Rule 1: Unlocated reports must never merge
-    if (!tc.expectedLocationPresent && (record.mergedCount > 1 || peers.length > 1)) {
+    if (
+      !tc.expectedLocationPresent &&
+      (record.mergedCount > 1 || peers.length > 1)
+    ) {
       falseMergeCount += 1;
       continue;
     }
 
     // Rule 2: Exceeding expected cluster size indicates an unexpected merge
-    if (record.mergedCount > expectedMaxGroupSize || peers.length > expectedMaxGroupSize) {
+    if (
+      record.mergedCount > expectedMaxGroupSize ||
+      peers.length > expectedMaxGroupSize
+    ) {
       falseMergeCount += 1;
       continue;
     }
@@ -131,7 +152,9 @@ function computePerLanguageMetric(
   results: ReadonlyArray<CaseEvaluationResult>,
   language: EvaluatedLanguage,
 ): PerLanguageMetric {
-  const bucket = results.filter((item) => item.tc.expectedLanguage === language);
+  const bucket = results.filter(
+    (item) => item.tc.expectedLanguage === language,
+  );
   const total = bucket.length;
 
   let urgencyMatches = 0;
@@ -183,7 +206,10 @@ async function runEvaluationCases(
     const batch: Array<{ tc: EvalTestCase; index: number }> = [];
     const activeGroups = new Set<string>();
 
-    for (let i = 0; i < remaining.length && batch.length < LIVE_MODE_CONCURRENCY; ) {
+    for (
+      let i = 0;
+      i < remaining.length && batch.length < LIVE_MODE_CONCURRENCY;
+    ) {
       const item = remaining[i];
       const group = item.tc.clusterGroup;
       if (group !== null && activeGroups.has(group)) {
@@ -254,7 +280,10 @@ export async function evaluateTrustMetrics(options?: {
       hallucinatedCount += 1;
     }
 
-    if (record.audit.hallucinationDetected || record.audit.correctionsApplied.length > 0) {
+    if (
+      record.audit.hallucinationDetected ||
+      record.audit.correctionsApplied.length > 0
+    ) {
       auditorInterceptions += 1;
     }
 

@@ -33,7 +33,9 @@ describe('CrisisSense HTTP API', () => {
     expect(res.body.status).toBe('ok');
     expect(res.body.mode).toBe('gemini');
     expect(res.body.promptVersions).toBeDefined();
-    expect(JSON.stringify(res.body)).not.toContain('super-secret-gemini-key-do-not-leak');
+    expect(JSON.stringify(res.body)).not.toContain(
+      'super-secret-gemini-key-do-not-leak',
+    );
 
     const csp = String(res.headers['content-security-policy'] ?? '');
     expect(csp).toContain("style-src 'self'");
@@ -46,15 +48,15 @@ describe('CrisisSense HTTP API', () => {
     const badEmpty = await request(app).post('/api/triage').send({});
     expect(badEmpty.status).toBe(400);
 
-    const badBlank = await request(app).post('/api/triage').send({ text: '   ' });
+    const badBlank = await request(app)
+      .post('/api/triage')
+      .send({ text: '   ' });
     expect(badBlank.status).toBe(400);
 
-    const singleRes = await request(app)
-      .post('/api/triage')
-      .send({
-        text: 'Asking if relief shelter at Dum Dum is open tonight for 2 families.',
-        source: 'manual',
-      });
+    const singleRes = await request(app).post('/api/triage').send({
+      text: 'Asking if relief shelter at Dum Dum is open tonight for 2 families.',
+      source: 'manual',
+    });
     expect(singleRes.status).toBe(200);
     expect(singleRes.body.incidents).toHaveLength(1);
     expect(singleRes.body.stats.total).toBe(1);
@@ -85,12 +87,18 @@ describe('CrisisSense HTTP API', () => {
       .post('/api/triage')
       .send({
         messages: [
-          { text: 'Asking if Dum Dum shelter is open tonight.', source: 'bulk' },
+          {
+            text: 'Asking if Dum Dum shelter is open tonight.',
+            source: 'bulk',
+          },
           {
             text: 'Howrah Station subway 3 injured commuters bleeding heavily, need ambulance!',
             source: 'bulk',
           },
-          { text: 'Tree fell at Jadavpur blocking road, no injuries.', source: 'bulk' },
+          {
+            text: 'Tree fell at Jadavpur blocking road, no injuries.',
+            source: 'bulk',
+          },
         ],
       });
 
@@ -109,12 +117,10 @@ describe('CrisisSense HTTP API', () => {
   it('PATCH /api/incidents/:id/verify handles confirm, edit (with score recalc & PII/XSS cleaning), reject, and 404', async () => {
     const app = createApp();
 
-    const triageRes = await request(app)
-      .post('/api/triage')
-      .send({
-        text: 'Water entering my house fast, please help!',
-        source: 'manual',
-      });
+    const triageRes = await request(app).post('/api/triage').send({
+      text: 'Water entering my house fast, please help!',
+      source: 'manual',
+    });
     const created = triageRes.body.incidents[0] as IncidentRecord;
     const initialScore = created.priorityScore;
 
@@ -128,7 +134,8 @@ describe('CrisisSense HTTP API', () => {
           location: 'Canning',
           peopleCount: 10,
           urgency: 'Critical',
-          reason: 'Confirmed by operator Rahul Sen <img onerror="x"> at Canning',
+          reason:
+            'Confirmed by operator Rahul Sen <img onerror="x"> at Canning',
         },
       });
     expect(editRes.status).toBe(200);

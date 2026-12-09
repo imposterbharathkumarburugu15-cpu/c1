@@ -75,7 +75,10 @@ function cleanStringList(items: readonly string[]): string[] {
 /**
  * Merges two string arrays while preserving insertion order and deduplicating entries.
  */
-function mergeUniqueStrings(first: readonly string[], second: readonly string[]): string[] {
+function mergeUniqueStrings(
+  first: readonly string[],
+  second: readonly string[],
+): string[] {
   return Array.from(new Set([...first, ...second]));
 }
 
@@ -93,7 +96,10 @@ function mergeInjuries(
 /**
  * Merges optional people counts by taking the highest reported count when both are present.
  */
-function mergePeopleCount(existing: number | null, incoming: number | null): number | null {
+function mergePeopleCount(
+  existing: number | null,
+  incoming: number | null,
+): number | null {
   if (existing !== null && incoming !== null) {
     return Math.max(existing, incoming);
   }
@@ -114,7 +120,10 @@ function hasVerifiedLocation(record: IncidentRecord): boolean {
 /**
  * Checks whether an incoming incident is eligible to be deduplicated into an existing cluster.
  */
-function canAttemptMerge(incident: IncidentRecord, canonicalKey: string | null): boolean {
+function canAttemptMerge(
+  incident: IncidentRecord,
+  canonicalKey: string | null,
+): boolean {
   if (canonicalKey === null) return false;
   if (incident.verificationStatus === 'rejected') return false;
   if (isSuspicious(incident)) return false;
@@ -151,15 +160,27 @@ function mergeIncidentRecords(
     extracted: {
       ...existing.extracted,
       urgency: nextUrgency,
-      peopleCount: mergePeopleCount(existing.extracted.peopleCount, incoming.extracted.peopleCount),
-      injuries: mergeInjuries(existing.extracted.injuries, incoming.extracted.injuries),
+      peopleCount: mergePeopleCount(
+        existing.extracted.peopleCount,
+        incoming.extracted.peopleCount,
+      ),
+      injuries: mergeInjuries(
+        existing.extracted.injuries,
+        incoming.extracted.injuries,
+      ),
       resourcesNeeded: mergeUniqueStrings(
         existing.extracted.resourcesNeeded,
         incoming.extracted.resourcesNeeded,
       ),
-      confidence: Math.max(existing.extracted.confidence, incoming.extracted.confidence),
+      confidence: Math.max(
+        existing.extracted.confidence,
+        incoming.extracted.confidence,
+      ),
     },
-    priorityScore: Math.min(100, Math.max(existing.priorityScore, incoming.priorityScore) + 2),
+    priorityScore: Math.min(
+      100,
+      Math.max(existing.priorityScore, incoming.priorityScore) + 2,
+    ),
     needsVerification: existing.needsVerification || incoming.needsVerification,
     verificationReasons: mergeUniqueStrings(
       existing.verificationReasons,
@@ -167,7 +188,9 @@ function mergeIncidentRecords(
     ),
     mergedCount: nextMergedCount,
     mergedSources: [...existing.mergedSources, ...incoming.mergedSources],
-    suggestedPlan: incomingMoreUrgent ? incoming.suggestedPlan : existing.suggestedPlan,
+    suggestedPlan: incomingMoreUrgent
+      ? incoming.suggestedPlan
+      : existing.suggestedPlan,
     pipelineTrace: mergedTrace,
   };
 }
@@ -212,7 +235,9 @@ function applyIncidentEdits(
   }
   if (edits.injuries !== undefined) {
     nextExtracted.injuries =
-      edits.injuries && edits.injuries.length > 0 ? cleanStringList(edits.injuries) : null;
+      edits.injuries && edits.injuries.length > 0
+        ? cleanStringList(edits.injuries)
+        : null;
   }
   if (edits.resourcesNeeded !== undefined) {
     nextExtracted.resourcesNeeded = cleanStringList(edits.resourcesNeeded);
@@ -278,9 +303,11 @@ export class IncidentStore {
 
   getAllSorted(): IncidentRecord[] {
     return Array.from(this.records.values()).sort((a, b) => {
-      const rankDiff = URGENCY_RANK[b.extracted.urgency] - URGENCY_RANK[a.extracted.urgency];
+      const rankDiff =
+        URGENCY_RANK[b.extracted.urgency] - URGENCY_RANK[a.extracted.urgency];
       if (rankDiff !== 0) return rankDiff;
-      if (b.priorityScore !== a.priorityScore) return b.priorityScore - a.priorityScore;
+      if (b.priorityScore !== a.priorityScore)
+        return b.priorityScore - a.priorityScore;
       return b.createdAt.localeCompare(a.createdAt);
     });
   }
@@ -350,7 +377,8 @@ export class IncidentStore {
     if (!hasVerifiedLocation(candidate)) return false;
 
     const candidateMeta = this.meta.get(candidate.id);
-    if (!candidateMeta || candidateMeta.canonicalKey !== canonicalKey) return false;
+    if (!candidateMeta || candidateMeta.canonicalKey !== canonicalKey)
+      return false;
     return candidateMeta.hazardCategory === hazardCategory;
   }
 
@@ -365,7 +393,9 @@ export class IncidentStore {
     if (incomingSuspicious || !canonicalKey) return undefined;
 
     for (const candidate of this.records.values()) {
-      if (this.isEligibleMergeCandidate(candidate, canonicalKey, hazardCategory)) {
+      if (
+        this.isEligibleMergeCandidate(candidate, canonicalKey, hazardCategory)
+      ) {
         return candidate;
       }
     }
@@ -410,7 +440,12 @@ export class IncidentStore {
         : existing.operatorNotes;
 
     if (payload.action === 'reject' || payload.action === 'confirm') {
-      const resolved = resolveSimpleVerification(existing, payload.action, operatorNotes, now);
+      const resolved = resolveSimpleVerification(
+        existing,
+        payload.action,
+        operatorNotes,
+        now,
+      );
       this.records.set(id, resolved);
       return resolved;
     }
@@ -422,8 +457,14 @@ export class IncidentStore {
       existingMeta?.canonicalKey ?? null,
     );
 
-    const nextScore = computePriorityScore(nextExtracted, existing.securityFlags);
-    const needsVerification = stillRequiresVerification(nextExtracted, existing.securityFlags);
+    const nextScore = computePriorityScore(
+      nextExtracted,
+      existing.securityFlags,
+    );
+    const needsVerification = stillRequiresVerification(
+      nextExtracted,
+      existing.securityFlags,
+    );
 
     const updated: IncidentRecord = {
       ...existing,
@@ -432,7 +473,9 @@ export class IncidentStore {
       priorityScore: nextScore,
       verificationStatus: 'edited',
       needsVerification,
-      verificationReasons: needsVerification ? existing.verificationReasons : [],
+      verificationReasons: needsVerification
+        ? existing.verificationReasons
+        : [],
       operatorNotes,
     };
 

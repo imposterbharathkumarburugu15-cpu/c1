@@ -16,7 +16,10 @@ describe('Trust & Evaluation Suite', () => {
   it('achieves zero hallucination, zero false merges, and >= 0.85 accuracy/F1 on EVAL_DATASET without polluting live store', async () => {
     // Seed live store with one sentinel incident to prove evaluator isolation
     const sentinel = await triageMessage(
-      { text: 'Sentinel report at Kalyani camp requesting drinking water.', source: 'manual' },
+      {
+        text: 'Sentinel report at Kalyani camp requesting drinking water.',
+        source: 'manual',
+      },
       incidentStore,
       { forceFallback: true },
     );

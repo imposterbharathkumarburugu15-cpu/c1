@@ -45,7 +45,9 @@ export function IncidentEditForm({
   const [editPeople, setEditPeople] = useState(
     extracted.peopleCount !== null ? String(extracted.peopleCount) : '',
   );
-  const [editUrgency, setEditUrgency] = useState<UrgencyLevel>(extracted.urgency);
+  const [editUrgency, setEditUrgency] = useState<UrgencyLevel>(
+    extracted.urgency,
+  );
   const [editReason, setEditReason] = useState(extracted.reason);
   const [editNotes, setEditNotes] = useState(incident.operatorNotes ?? '');
   const [fieldErrors, setFieldErrors] = useState<{
@@ -156,7 +158,9 @@ export function IncidentEditForm({
             }}
             aria-invalid={Boolean(fieldErrors.people)}
             aria-describedby={
-              fieldErrors.people ? `edit-people-error-${incident.id}` : undefined
+              fieldErrors.people
+                ? `edit-people-error-${incident.id}`
+                : undefined
             }
           />
           {fieldErrors.people && (

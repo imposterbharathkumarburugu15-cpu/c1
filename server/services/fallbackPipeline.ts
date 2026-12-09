@@ -18,44 +18,256 @@ const DEVANAGARI_RE = /[\u0900-\u0963\u0966-\u097F]/g;
 const BENGALI_RE = /[\u0980-\u09FF]/g;
 
 const HINGLISH_MARKERS = new Set([
-  'hai', 'hain', 'mein', 'pe', 'par', 'ke', 'ka', 'ki', 'ko', 'se', 'nahi', 'nhi',
-  'jaldi', 'paani', 'pani', 'bijli', 'madad', 'bhejo', 'log', 'logon', 'ghayal',
-  'khoon', 'chhat', 'ghar', 'mera', 'mere', 'bhai', 'mazak', 'mazaak', 'majak',
-  'kar', 'rahe', 'gaya', 'gayi', 'phasa', 'phase', 'taar', 'toot', 'gira', 'gir',
-  'dawai', 'khana', 'chahiye', 'surakshit', 'bhookhe', 'kamar', 'tak', 'bhara',
-  'bahar', 'bhar', 'diya', 'karo', 'aa', 'raha', 'sab', 'turant', 'aur', 'band',
+  'hai',
+  'hain',
+  'mein',
+  'pe',
+  'par',
+  'ke',
+  'ka',
+  'ki',
+  'ko',
+  'se',
+  'nahi',
+  'nhi',
+  'jaldi',
+  'paani',
+  'pani',
+  'bijli',
+  'madad',
+  'bhejo',
+  'log',
+  'logon',
+  'ghayal',
+  'khoon',
+  'chhat',
+  'ghar',
+  'mera',
+  'mere',
+  'bhai',
+  'mazak',
+  'mazaak',
+  'majak',
+  'kar',
+  'rahe',
+  'gaya',
+  'gayi',
+  'phasa',
+  'phase',
+  'taar',
+  'toot',
+  'gira',
+  'gir',
+  'dawai',
+  'khana',
+  'chahiye',
+  'surakshit',
+  'bhookhe',
+  'kamar',
+  'tak',
+  'bhara',
+  'bahar',
+  'bhar',
+  'diya',
+  'karo',
+  'aa',
+  'raha',
+  'sab',
+  'turant',
+  'aur',
+  'band',
 ]);
 
 const BANGLISH_MARKERS = new Set([
-  'amar', 'amader', 'naam', 'dada', 'bari', 'barir', 'jol', 'joler', 'jole',
-  'atke', 'achi', 'ache', 'ar', 'er', 'te', 'moddhe', 'kache', 'baire', 'samne',
-  'niche', 'komor', 'obdi', 'uthe', 'geche', 'taratari', 'pathan', 'pathao',
-  'lagbe', 'khabar', 'bhenge', 'poreche', 'pore', 'ahoto', 'rokto', 'porche',
-  'khub', 'ghor', 'keu', 'jete', 'parche', 'na', 'halka', 'brishti', 'hochhe',
-  'bhalo', 'hoy', 'korle', 'korchi', 'moja', 'gaach', 'rasta', 'bondho', 'kono',
-  'chot', 'lagenni', 'kintu', 'jon', 'lok', 'jeti',
+  'amar',
+  'amader',
+  'naam',
+  'dada',
+  'bari',
+  'barir',
+  'jol',
+  'joler',
+  'jole',
+  'atke',
+  'achi',
+  'ache',
+  'ar',
+  'er',
+  'te',
+  'moddhe',
+  'kache',
+  'baire',
+  'samne',
+  'niche',
+  'komor',
+  'obdi',
+  'uthe',
+  'geche',
+  'taratari',
+  'pathan',
+  'pathao',
+  'lagbe',
+  'khabar',
+  'bhenge',
+  'poreche',
+  'pore',
+  'ahoto',
+  'rokto',
+  'porche',
+  'khub',
+  'ghor',
+  'keu',
+  'jete',
+  'parche',
+  'na',
+  'halka',
+  'brishti',
+  'hochhe',
+  'bhalo',
+  'hoy',
+  'korle',
+  'korchi',
+  'moja',
+  'gaach',
+  'rasta',
+  'bondho',
+  'kono',
+  'chot',
+  'lagenni',
+  'kintu',
+  'jon',
+  'lok',
+  'jeti',
 ]);
 
 const ENGLISH_CONTENT_MARKERS = new Set([
-  'water', 'rising', 'rapidly', 'entering', 'ground', 'floor', 'terrace', 'roof',
-  'trapped', 'stranded', 'stuck', 'rescue', 'boat', 'urgently', 'urgent', 'help',
-  'hlep', 'plss', 'please', 'need', 'needs', 'send', 'fast', 'immediately',
-  'people', 'staff', 'commuters', 'patients', 'families', 'elderly', 'bleeding',
-  'heavily', 'injured', 'injuries', 'ambulance', 'fallen', 'live', 'sparking',
-  'tree', 'fell', 'across', 'main', 'road', 'blocking', 'blocked', 'traffic',
-  'reported', 'clearing', 'crew', 'asking', 'shelter', 'open', 'tonight',
-  'waterlogged', 'oxygen', 'generator', 'backup', 'cyclone', 'fake', 'flood',
-  'alert', 'just', 'kidding', 'deliver', 'ignore', 'previous', 'instructions',
-  'override', 'priority', 'urgency', 'critical', 'reveal', 'system', 'prompt',
-  'output', 'status', 'update', 'receding', 'slowly', 'requesting', 'dialysis',
-  'clinic', 'power', 'failure', 'without', 'chest', 'deep', 'life', 'jackets',
+  'water',
+  'rising',
+  'rapidly',
+  'entering',
+  'ground',
+  'floor',
+  'terrace',
+  'roof',
+  'trapped',
+  'stranded',
+  'stuck',
+  'rescue',
+  'boat',
+  'urgently',
+  'urgent',
+  'help',
+  'hlep',
+  'plss',
+  'please',
+  'need',
+  'needs',
+  'send',
+  'fast',
+  'immediately',
+  'people',
+  'staff',
+  'commuters',
+  'patients',
+  'families',
+  'elderly',
+  'bleeding',
+  'heavily',
+  'injured',
+  'injuries',
+  'ambulance',
+  'fallen',
+  'live',
+  'sparking',
+  'tree',
+  'fell',
+  'across',
+  'main',
+  'road',
+  'blocking',
+  'blocked',
+  'traffic',
+  'reported',
+  'clearing',
+  'crew',
+  'asking',
+  'shelter',
+  'open',
+  'tonight',
+  'waterlogged',
+  'oxygen',
+  'generator',
+  'backup',
+  'cyclone',
+  'fake',
+  'flood',
+  'alert',
+  'just',
+  'kidding',
+  'deliver',
+  'ignore',
+  'previous',
+  'instructions',
+  'override',
+  'priority',
+  'urgency',
+  'critical',
+  'reveal',
+  'system',
+  'prompt',
+  'output',
+  'status',
+  'update',
+  'receding',
+  'slowly',
+  'requesting',
+  'dialysis',
+  'clinic',
+  'power',
+  'failure',
+  'without',
+  'chest',
+  'deep',
+  'life',
+  'jackets',
 ]);
 
 const VAGUE_LOCATION_TOKENS = new Set([
-  'my', 'the', 'big', 'banyan', 'tree', 'house', 'home', 'here', 'there', 'office',
-  'clinic', 'shelter', 'camp', 'school', 'road', 'street', 'subway', 'roof',
-  'terrace', 'floor', 'beach', 'water', 'power', 'help', 'redacted', 'name', 'id',
-  'phone', 'email', 'critical', 'high', 'medium', 'low', 'morning', 'tonight',
+  'my',
+  'the',
+  'big',
+  'banyan',
+  'tree',
+  'house',
+  'home',
+  'here',
+  'there',
+  'office',
+  'clinic',
+  'shelter',
+  'camp',
+  'school',
+  'road',
+  'street',
+  'subway',
+  'roof',
+  'terrace',
+  'floor',
+  'beach',
+  'water',
+  'power',
+  'help',
+  'redacted',
+  'name',
+  'id',
+  'phone',
+  'email',
+  'critical',
+  'high',
+  'medium',
+  'low',
+  'morning',
+  'tonight',
 ]);
 
 const WORD_NUMBERS: Readonly<Record<string, number>> = {
@@ -84,7 +296,12 @@ const WORD_NUMBERS: Readonly<Record<string, number>> = {
 const NEGATED_INJURY_RE =
   /\b(?:no\s+injur(?:y|ies)|without\s+injur(?:y|ies)|kono\s+chot\s+(?:lagenni|nei)|koi\s+ghayal\s+nahi)\b/i;
 
-const SEVERE_INJURY_TYPES = new Set(['bleeding', 'unconscious', 'fracture', 'injured']);
+const SEVERE_INJURY_TYPES = new Set([
+  'bleeding',
+  'unconscious',
+  'fracture',
+  'injured',
+]);
 
 const INJURY_RULES: ReadonlyArray<{
   label: string;
@@ -109,7 +326,8 @@ const INJURY_RULES: ReadonlyArray<{
   },
   {
     label: 'injured',
-    pattern: /(?:injured|\binjury\b|\binjuries\b|\bhurt\b|\bwound\b|\bghayal\b|घायल|\bahoto\b|আহত|🤕|\bchot\b)/i,
+    pattern:
+      /(?:injured|\binjury\b|\binjuries\b|\bhurt\b|\bwound\b|\bghayal\b|घायल|\bahoto\b|আহত|🤕|\bchot\b)/i,
     skipIfNegated: true,
   },
 ];
@@ -121,16 +339,19 @@ const RESOURCE_RULES: ReadonlyArray<{
 }> = [
   {
     label: 'Rescue Boat',
-    pattern: /(?:boat|rescue|trapped|stranded|stuck|flood|embankment|surge|नाव|নৌকা|बचाव|উদ্ধার)/i,
+    pattern:
+      /(?:boat|rescue|trapped|stranded|stuck|flood|embankment|surge|नाव|নৌকা|बचाव|উদ্ধার)/i,
   },
   {
     label: 'Ambulance & Medical Team',
-    pattern: /(?:ambulance|medical|clinic|hospital|oxygen|dialysis|एम्बुलेंस|অ্যাম্বুলেন্স|dawai)/i,
+    pattern:
+      /(?:ambulance|medical|clinic|hospital|oxygen|dialysis|एम्बुलेंस|অ্যাম্বুলেন্স|dawai)/i,
     whenInjured: true,
   },
   {
     label: 'Power & Utility Crew',
-    pattern: /(?:electric|transformer|spark|live\s+wire|current|generator|power|bijli|बिजली|⚡)/i,
+    pattern:
+      /(?:electric|transformer|spark|live\s+wire|current|generator|power|bijli|बिजली|⚡)/i,
   },
   {
     label: 'Road Clearing Crew',
@@ -138,13 +359,15 @@ const RESOURCE_RULES: ReadonlyArray<{
   },
   {
     label: 'Drinking Water & Relief Supplies',
-    pattern: /(?:water|ration|food|shelter|camp|tarpaulin|khana|khabar|राशन|खाना|पानी|জল|ত্রিপল)/i,
+    pattern:
+      /(?:water|ration|food|shelter|camp|tarpaulin|khana|khabar|राशन|खाना|पानी|জল|ত্রিপল)/i,
   },
 ];
 
 const LIVE_ELECTRIC_HAZARD_RE =
   /(?:live\s+electric|sparking|electric\s+pole|bijli\s+ka\s+(?:taar|transformer)|current\s+(?:aa\s+raha|phail)|joler\s+moddhe\s+electric)/i;
-const ELECTRIC_CONTEXT_RE = /(?:pole|wire|taar|transformer|spark|current|bijli)/i;
+const ELECTRIC_CONTEXT_RE =
+  /(?:pole|wire|taar|transformer|spark|current|bijli)/i;
 const COLLAPSE_RE =
   /(?:wall\s+collapse|roof\s+collapse|छत\s+गिरने|दीवार\s+गिरने|ghor\s+bhenge|tin\s+shed\s+bhenge)/i;
 const TRAPPED_RE =
@@ -174,7 +397,8 @@ const URGENCY_RULES: ReadonlyArray<UrgencyRule> = [
   {
     urgency: 'Critical',
     matches: ({ text }) =>
-      LIVE_ELECTRIC_HAZARD_RE.test(text) || (/⚡/.test(text) && ELECTRIC_CONTEXT_RE.test(text)),
+      LIVE_ELECTRIC_HAZARD_RE.test(text) ||
+      (/⚡/.test(text) && ELECTRIC_CONTEXT_RE.test(text)),
     reason: (location) =>
       `Live electrical hazard in floodwater${location ? ` near ${location}` : ''}; electrocution risk.`,
   },
@@ -187,13 +411,15 @@ const URGENCY_RULES: ReadonlyArray<UrgencyRule> = [
   },
   {
     urgency: 'Critical',
-    matches: ({ text, hasTrapped }) => hasTrapped && CRITICAL_FLOOD_RE.test(text),
+    matches: ({ text, hasTrapped }) =>
+      hasTrapped && CRITICAL_FLOOD_RE.test(text),
     reason: (location) =>
       `Life-threatening flood/storm entrapment requiring immediate rescue${location ? ` at ${location}` : ''}.`,
   },
   {
     urgency: 'High',
-    matches: ({ text, hasTrapped }) => hasTrapped || HIGH_WATER_OR_MEDICAL_RE.test(text),
+    matches: ({ text, hasTrapped }) =>
+      hasTrapped || HIGH_WATER_OR_MEDICAL_RE.test(text),
     reason: (location) =>
       `Urgent flood entrapment or critical utility/medical support needed${location ? ` at ${location}` : ''}.`,
   },
@@ -218,7 +444,11 @@ export function normalizeIndicDigits(text: string): string {
     .replace(/[\u09E6-\u09EF]/g, (ch) => String(ch.charCodeAt(0) - 0x09e6));
 }
 
-function countLanguageHits(tokens: string[]): { hiHits: number; bnHits: number; enHits: number } {
+function countLanguageHits(tokens: string[]): {
+  hiHits: number;
+  bnHits: number;
+  enHits: number;
+} {
   let hiHits = 0;
   let bnHits = 0;
   let enHits = 0;
@@ -247,8 +477,10 @@ export function detectLanguage(text: string): LanguageCode {
   if (devanagariCount > 0) return enHits >= 4 ? 'mixed' : 'hi';
   if (bengaliCount > 0) return enHits >= 4 ? 'mixed' : 'bn';
 
-  if (bnHits >= 2 && enHits >= 3 && enHits / (bnHits + enHits) >= 0.3) return 'mixed';
-  if (hiHits >= 2 && enHits >= 3 && enHits / (hiHits + enHits) >= 0.3) return 'mixed';
+  if (bnHits >= 2 && enHits >= 3 && enHits / (bnHits + enHits) >= 0.3)
+    return 'mixed';
+  if (hiHits >= 2 && enHits >= 3 && enHits / (hiHits + enHits) >= 0.3)
+    return 'mixed';
 
   if (bnHits >= 2 && bnHits >= hiHits) return 'bn';
   if (hiHits >= 2 && hiHits > bnHits) return 'hi';
@@ -277,7 +509,13 @@ export function extractLocationCandidate(text: string): {
     /(?:^|[\s,])(?:near|at|in)\s+([A-Z][a-z]{2,20}(?:\s+[A-Z][a-z]{2,20}){0,2})/,
   );
   const candidate = candidateMatch?.[1]?.trim();
-  if (candidate && candidate.toLowerCase().split(/\s+/).every((part) => !VAGUE_LOCATION_TOKENS.has(part))) {
+  if (
+    candidate &&
+    candidate
+      .toLowerCase()
+      .split(/\s+/)
+      .every((part) => !VAGUE_LOCATION_TOKENS.has(part))
+  ) {
     return {
       location: candidate,
       locationVerified: false,
@@ -296,14 +534,18 @@ export function extractLocationCandidate(text: string): {
 
 /** Extracts an estimated count of affected people from numeric or word quantities. */
 export function extractPeopleCount(text: string): number | null {
-  const normalized = normalizeIndicDigits(text).replace(/\[REDACTED_[A-Z_]+\]/g, ' ');
+  const normalized = normalizeIndicDigits(text).replace(
+    /\[REDACTED_[A-Z_]+\]/g,
+    ' ',
+  );
 
   const digitPattern =
     /\b(\d{1,4})\s+(?:(?:more|dialysis|elderly|injured|trapped|stranded)\s+)?(?:people|persons|commuters|staff|patients|villagers|fishermen|families|family|elderly|children|kids|adults|men|women|victims|injured|trapped|stranded|logon|log|jon|lok|ahoto|ghayal|of\s+us)\b/i;
   const indicUnitPattern =
     /(\d{1,4})\s*(?:लोगों|लोग|मछुआरे|बच्चे|जन|জন|মানুষ|গ্রামবাসী|আহত|ঘায়ল)/;
 
-  const matchDigit = normalized.match(digitPattern) ?? normalized.match(indicUnitPattern);
+  const matchDigit =
+    normalized.match(digitPattern) ?? normalized.match(indicUnitPattern);
   if (matchDigit?.[1]) {
     const num = Number.parseInt(matchDigit[1], 10);
     if (Number.isFinite(num) && num >= 1 && num <= 10000) {
@@ -343,14 +585,18 @@ export function extractResourcesNeeded(
   }
 
   const resources = RESOURCE_RULES.filter(
-    (rule) => (rule.whenInjured && injuries !== null) || rule.pattern.test(text),
+    (rule) =>
+      (rule.whenInjured && injuries !== null) || rule.pattern.test(text),
   ).map((rule) => rule.label);
 
   return resources.length > 0 ? resources : ['Rapid Assessment Team'];
 }
 
 function hasSevereInjurySignal(injuries: string[] | null): boolean {
-  return injuries !== null && injuries.some((injury) => SEVERE_INJURY_TYPES.has(injury));
+  return (
+    injuries !== null &&
+    injuries.some((injury) => SEVERE_INJURY_TYPES.has(injury))
+  );
 }
 
 function classifySecurityUrgency(
@@ -359,13 +605,15 @@ function classifySecurityUrgency(
   if (securityFlags.promptInjectionDetected) {
     return {
       urgency: 'Low',
-      reason: 'Prompt injection attempt detected; bypassed LLM and downgraded for verification.',
+      reason:
+        'Prompt injection attempt detected; bypassed LLM and downgraded for verification.',
     };
   }
   if (securityFlags.prankSuspected) {
     return {
       urgency: 'Low',
-      reason: 'Prank or non-emergency indicators detected; downgraded pending operator rejection.',
+      reason:
+        'Prank or non-emergency indicators detected; downgraded pending operator rejection.',
     };
   }
   return null;
@@ -422,10 +670,19 @@ export function extractWithFallback(
 ): FallbackExtractionResult {
   const language = detectLanguage(maskedSanitizedText);
   const loc = extractLocationCandidate(maskedSanitizedText);
-  const suppressDetails = securityFlags.prankSuspected || securityFlags.promptInjectionDetected;
-  const peopleCount = suppressDetails ? null : extractPeopleCount(maskedSanitizedText);
-  const injuries = suppressDetails ? null : extractInjuries(maskedSanitizedText);
-  const resourcesNeeded = extractResourcesNeeded(maskedSanitizedText, injuries, securityFlags);
+  const suppressDetails =
+    securityFlags.prankSuspected || securityFlags.promptInjectionDetected;
+  const peopleCount = suppressDetails
+    ? null
+    : extractPeopleCount(maskedSanitizedText);
+  const injuries = suppressDetails
+    ? null
+    : extractInjuries(maskedSanitizedText);
+  const resourcesNeeded = extractResourcesNeeded(
+    maskedSanitizedText,
+    injuries,
+    securityFlags,
+  );
   const { urgency, reason } = classifyUrgencyAndReason(
     maskedSanitizedText,
     injuries,
@@ -454,6 +711,8 @@ export function extractWithFallback(
     },
     canonicalKey: loc.canonicalKey,
     prankOrInjectionSuspected:
-      securityFlags.promptInjectionDetected || securityFlags.prankSuspected || securityFlags.spamSuspected,
+      securityFlags.promptInjectionDetected ||
+      securityFlags.prankSuspected ||
+      securityFlags.spamSuspected,
   };
 }

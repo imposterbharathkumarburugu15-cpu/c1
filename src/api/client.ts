@@ -137,6 +137,8 @@ export async function stepSimulateNight(): Promise<SimulateStepResponse> {
 export async function fetchTrustMetrics(
   mode: 'deterministic' | 'live' = 'deterministic',
 ): Promise<TrustMetricsReport> {
-  const res = await fetch(`/api/trust-metrics?mode=${encodeURIComponent(mode)}`);
+  const res = await fetch(
+    `/api/trust-metrics?mode=${encodeURIComponent(mode)}`,
+  );
   return parseJsonOrThrow<TrustMetricsReport>(res);
 }

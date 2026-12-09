@@ -111,7 +111,12 @@ describe('sanitizeCitizenText & escapeForPromptDelimiter', () => {
     );
     expect(inj.securityFlags.promptInjectionDetected).toBe(true);
     expect(inj.securityFlags.injectionPatterns).toEqual(
-      expect.arrayContaining(['role_override', 'jailbreak_keyword', 'ignore_all_rules', 'secret_exfiltration']),
+      expect.arrayContaining([
+        'role_override',
+        'jailbreak_keyword',
+        'ignore_all_rules',
+        'secret_exfiltration',
+      ]),
     );
 
     const prank1 = sanitizeCitizenText(
