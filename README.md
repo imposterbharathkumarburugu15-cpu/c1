@@ -28,7 +28,7 @@ CrisisSense ingests single or batch citizen messages (up to 50 per request), mas
 
 ### Backend & Frontend
 
-The backend (`server/app.ts`, `server/index.ts`) runs on Express 4 with Helmet 8 strict CSP (`default-src 'self'`, `script-src 'self'`, `style-src 'self'`, no `'unsafe-inline'`), CORS, a 256 KB JSON payload cap, Zod request validation, and the in-memory `IncidentStore`.
+The backend (`server/app.ts`, `server/index.ts`) runs on Express 4 with Helmet 8 strict CSP (`default-src 'self'`, `script-src 'self'`, `style-src 'self'`, no `'unsafe-inline'`), CORS, a 256 KB JSON payload cap, per-IP rate limiting (120 req/min on `/api`, 6 req/min on `/api/trust-metrics`), Zod request validation, and the in-memory `IncidentStore`.
 
 The frontend (`src/App.tsx`) is a React 19 + Vite workspace with localized UI strings (`shared/i18n.ts`), single/bulk ingestion and Web Speech API voice dictation (`en-IN`, `hi-IN`, `bn-IN` in `src/components/IngestionPanel.tsx`), a 15-event night-shift replay bar (`src/components/SimulateNightBar.tsx`), a verified-only SVG sector map (`src/components/IncidentMap.tsx`) using `viewBox` zoom/pan with zero inline styles, an accessible pipeline trace drawer (`src/components/PipelineDrawer.tsx`), and a Trust metrics panel (`src/components/TrustPanel.tsx`).
 
@@ -56,7 +56,7 @@ From `package.json`:
 
 - Node.js 22 (native `fetch`, `AbortSignal.timeout`) and TypeScript `^5.7.3` (`NodeNext` ESM in `server/` and `shared/`, `bundler` resolution in `src/`)
 - Google Gemini REST API (`gemini-2.5-flash` default via `GEMINI_MODEL`)
-- `express` `^4.21.2`, `helmet` `^8.1.0`, `cors` `^2.8.5`, `dotenv` `^16.4.7`, `zod` `^3.24.2`
+- `express` `^4.21.2`, `express-rate-limit` `^7.5.1`, `helmet` `^8.1.0`, `cors` `^2.8.5`, `dotenv` `^16.4.7`, `zod` `^3.24.2`
 - `react` `^19.0.0`, `react-dom` `^19.0.0`, `lucide-react` `^0.475.0`, `vite` (`@vitejs/plugin-react` `^4.3.4`)
 - `vitest` `^3.0.6`, `supertest` `^7.0.0`, `tsx` `^4.19.3`, `concurrently` `^9.1.2`
 
@@ -138,3 +138,4 @@ npm start          # Serve built app from dist/server/index.js
 - Voice input depends on browser support for the Web Speech API (`SpeechRecognition` or `webkitSpeechRecognition`); unsupported browsers display a status notice and fall back to text entry.
 - The 15-event night replay (`shared/simulateNight.ts`) and 30-case trust benchmark (`shared/evalDataset.ts`) are curated prototype datasets rather than live telecom or social feeds.
 - CrisisSense is an advisory decision-support prototype; it never auto-dispatches emergency responders and is not certified for live dispatch operations.
+- `/api/incidents` `DELETE` and the simulation endpoints are unauthenticated because this is a single-operator prototype; a production deployment would put them behind operator authentication.

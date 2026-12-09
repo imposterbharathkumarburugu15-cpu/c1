@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { TriageRequestSchema, VerifyActionSchema } from '../shared/index.js';
 import { PROMPT_VERSIONS } from './prompts/registry.js';
@@ -43,6 +44,25 @@ export function createApp(): express.Express {
   );
   app.use(cors());
   app.use(express.json({ limit: '256kb' }));
+
+  // Abuse protection: a general API limiter plus a stricter one for the expensive
+  // trust-metrics endpoint (live mode fans out to Gemini once per eval case).
+  const apiLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, please slow down' },
+  });
+  const metricsLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 6,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many trust-metrics requests, please slow down' },
+  });
+  app.use('/api', apiLimiter);
+  app.use('/api/trust-metrics', metricsLimiter);
 
   app.get('/api/health', (_req: Request, res: Response): void => {
     res.status(200).json({

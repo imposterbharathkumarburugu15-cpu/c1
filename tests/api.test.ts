@@ -208,4 +208,18 @@ describe('CrisisSense HTTP API', () => {
     expect(res.headers['content-type']).toMatch(/application\/json/);
     expect(res.body.error).toBe('API endpoint not found');
   });
+
+  it('rate-limits the expensive trust-metrics endpoint with a JSON 429', async () => {
+    const app = createApp();
+    let last = 200;
+    for (let i = 0; i < 8; i += 1) {
+      const res = await request(app).get('/api/trust-metrics');
+      last = res.status;
+      if (res.status === 429) {
+        expect(res.body.error).toMatch(/too many/i);
+        break;
+      }
+    }
+    expect(last).toBe(429);
+  });
 });
