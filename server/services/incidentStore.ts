@@ -65,6 +65,202 @@ function cleanOperatorText(raw: string): string {
   return maskPII(sanitizedText).maskedText;
 }
 
+/**
+ * Cleans and filters a list of operator-supplied strings, dropping empty entries.
+ */
+function cleanStringList(items: readonly string[]): string[] {
+  return items.map((item) => cleanOperatorText(item)).filter(Boolean);
+}
+
+/**
+ * Merges two string arrays while preserving insertion order and deduplicating entries.
+ */
+function mergeUniqueStrings(first: readonly string[], second: readonly string[]): string[] {
+  return Array.from(new Set([...first, ...second]));
+}
+
+/**
+ * Merges optional injury lists, returning null when neither incident reports injuries.
+ */
+function mergeInjuries(
+  existing: string[] | null,
+  incoming: string[] | null,
+): string[] | null {
+  if (!existing && !incoming) return null;
+  return mergeUniqueStrings(existing ?? [], incoming ?? []);
+}
+
+/**
+ * Merges optional people counts by taking the highest reported count when both are present.
+ */
+function mergePeopleCount(existing: number | null, incoming: number | null): number | null {
+  if (existing !== null && incoming !== null) {
+    return Math.max(existing, incoming);
+  }
+  return existing ?? incoming;
+}
+
+/**
+ * Checks whether an incident has verified location metadata and coordinates required for clustering.
+ */
+function hasVerifiedLocation(record: IncidentRecord): boolean {
+  return (
+    Boolean(record.extracted.location) &&
+    record.extracted.locationVerified === true &&
+    record.extracted.coordinates !== null
+  );
+}
+
+/**
+ * Checks whether an incoming incident is eligible to be deduplicated into an existing cluster.
+ */
+function canAttemptMerge(incident: IncidentRecord, canonicalKey: string | null): boolean {
+  if (canonicalKey === null) return false;
+  if (incident.verificationStatus === 'rejected') return false;
+  if (isSuspicious(incident)) return false;
+  return hasVerifiedLocation(incident);
+}
+
+/**
+ * Builds an updated IncidentRecord by merging an incoming duplicate report into an existing cluster.
+ */
+function mergeIncidentRecords(
+  existing: IncidentRecord,
+  incoming: IncidentRecord,
+): IncidentRecord {
+  const existingRank = URGENCY_RANK[existing.extracted.urgency];
+  const incomingRank = URGENCY_RANK[incoming.extracted.urgency];
+  const incomingMoreUrgent = incomingRank > existingRank;
+  const nextUrgency = incomingMoreUrgent
+    ? incoming.extracted.urgency
+    : existing.extracted.urgency;
+  const nextMergedCount = existing.mergedCount + 1;
+
+  const mergedTrace = incoming.pipelineTrace.map((stage) =>
+    stage.agent === 'Deduper'
+      ? {
+          ...stage,
+          summary: `Merged into cluster ${existing.clusterId} (count=${nextMergedCount})`,
+        }
+      : stage,
+  );
+
+  return {
+    ...existing,
+    updatedAt: new Date().toISOString(),
+    extracted: {
+      ...existing.extracted,
+      urgency: nextUrgency,
+      peopleCount: mergePeopleCount(existing.extracted.peopleCount, incoming.extracted.peopleCount),
+      injuries: mergeInjuries(existing.extracted.injuries, incoming.extracted.injuries),
+      resourcesNeeded: mergeUniqueStrings(
+        existing.extracted.resourcesNeeded,
+        incoming.extracted.resourcesNeeded,
+      ),
+      confidence: Math.max(existing.extracted.confidence, incoming.extracted.confidence),
+    },
+    priorityScore: Math.min(100, Math.max(existing.priorityScore, incoming.priorityScore) + 2),
+    needsVerification: existing.needsVerification || incoming.needsVerification,
+    verificationReasons: mergeUniqueStrings(
+      existing.verificationReasons,
+      incoming.verificationReasons,
+    ),
+    mergedCount: nextMergedCount,
+    mergedSources: [...existing.mergedSources, ...incoming.mergedSources],
+    suggestedPlan: incomingMoreUrgent ? incoming.suggestedPlan : existing.suggestedPlan,
+    pipelineTrace: mergedTrace,
+  };
+}
+
+/**
+ * Applies an operator location edit to extracted fields and returns the updated canonical key.
+ */
+function applyLocationEdit(
+  extracted: ExtractedIncidentFields,
+  locationEdit: string | null,
+): string | null {
+  if (locationEdit === null || !locationEdit.trim()) {
+    extracted.location = null;
+    extracted.locationVerified = false;
+    extracted.coordinates = null;
+    return null;
+  }
+
+  const verified = verifyLocationName(cleanOperatorText(locationEdit));
+  extracted.location = verified.location;
+  extracted.locationVerified = verified.locationVerified;
+  extracted.coordinates = verified.coordinates;
+  return verified.canonicalKey;
+}
+
+/**
+ * Applies operator field edits to a copy of the incident's extracted fields.
+ */
+function applyIncidentEdits(
+  existingExtracted: ExtractedIncidentFields,
+  edits: NonNullable<VerifyAction['edits']>,
+  currentCanonicalKey: string | null,
+): { nextExtracted: ExtractedIncidentFields; nextCanonicalKey: string | null } {
+  const nextExtracted: ExtractedIncidentFields = { ...existingExtracted };
+  let nextCanonicalKey = currentCanonicalKey;
+
+  if (edits.location !== undefined) {
+    nextCanonicalKey = applyLocationEdit(nextExtracted, edits.location);
+  }
+  if (edits.peopleCount !== undefined) {
+    nextExtracted.peopleCount = edits.peopleCount;
+  }
+  if (edits.injuries !== undefined) {
+    nextExtracted.injuries =
+      edits.injuries && edits.injuries.length > 0 ? cleanStringList(edits.injuries) : null;
+  }
+  if (edits.resourcesNeeded !== undefined) {
+    nextExtracted.resourcesNeeded = cleanStringList(edits.resourcesNeeded);
+  }
+  if (edits.urgency !== undefined) {
+    nextExtracted.urgency = edits.urgency;
+  }
+  if (edits.reason !== undefined) {
+    const cleanedReason = cleanOperatorText(edits.reason);
+    if (cleanedReason) nextExtracted.reason = cleanedReason;
+  }
+
+  return { nextExtracted, nextCanonicalKey };
+}
+
+/**
+ * Determines whether an edited incident still requires operator verification.
+ */
+function stillRequiresVerification(
+  extracted: ExtractedIncidentFields,
+  securityFlags: SecurityFlags,
+): boolean {
+  return (
+    extracted.location === null ||
+    !extracted.locationVerified ||
+    securityFlags.promptInjectionDetected ||
+    securityFlags.prankSuspected
+  );
+}
+
+/**
+ * Builds a confirmed or rejected incident record from an operator verification action.
+ */
+function resolveSimpleVerification(
+  existing: IncidentRecord,
+  action: 'confirm' | 'reject',
+  operatorNotes: string | null,
+  updatedAt: string,
+): IncidentRecord {
+  return {
+    ...existing,
+    updatedAt,
+    verificationStatus: action === 'reject' ? 'rejected' : 'confirmed',
+    needsVerification: false,
+    operatorNotes,
+  };
+}
+
 interface StoredMeta {
   canonicalKey: string | null;
   hazardCategory: string;
@@ -141,6 +337,26 @@ export class IncidentStore {
     };
   }
 
+  /**
+   * Returns true when an existing record is eligible to absorb an incoming report for the same key and hazard.
+   */
+  private isEligibleMergeCandidate(
+    candidate: IncidentRecord,
+    canonicalKey: string,
+    hazardCategory: string,
+  ): boolean {
+    if (candidate.verificationStatus === 'rejected') return false;
+    if (isSuspicious(candidate)) return false;
+    if (!hasVerifiedLocation(candidate)) return false;
+
+    const candidateMeta = this.meta.get(candidate.id);
+    if (!candidateMeta || candidateMeta.canonicalKey !== canonicalKey) return false;
+    return candidateMeta.hazardCategory === hazardCategory;
+  }
+
+  /**
+   * Finds an existing cluster candidate matching the canonical location key and hazard category.
+   */
   findMergeCandidate(
     canonicalKey: string | null,
     hazardCategory: string,
@@ -149,35 +365,23 @@ export class IncidentStore {
     if (incomingSuspicious || !canonicalKey) return undefined;
 
     for (const candidate of this.records.values()) {
-      if (candidate.verificationStatus === 'rejected') continue;
-      if (isSuspicious(candidate)) continue;
-      if (!candidate.extracted.location || !candidate.extracted.locationVerified) continue;
-      if (!candidate.extracted.coordinates) continue;
-
-      const candidateMeta = this.meta.get(candidate.id);
-      if (!candidateMeta || candidateMeta.canonicalKey !== canonicalKey) continue;
-      if (candidateMeta.hazardCategory !== hazardCategory) continue;
-
-      return candidate;
+      if (this.isEligibleMergeCandidate(candidate, canonicalKey, hazardCategory)) {
+        return candidate;
+      }
     }
 
     return undefined;
   }
 
+  /**
+   * Inserts a new incident or merges it into a matching verified cluster when deduplication invariants hold.
+   */
   addOrMerge(
     incident: IncidentRecord,
     canonicalKey: string | null,
     hazardCategory: string,
   ): { record: IncidentRecord; merged: boolean } {
-    const canTryMerge =
-      incident.extracted.location !== null &&
-      incident.extracted.locationVerified === true &&
-      incident.extracted.coordinates !== null &&
-      canonicalKey !== null &&
-      !isSuspicious(incident) &&
-      incident.verificationStatus !== 'rejected';
-
-    const existing = canTryMerge
+    const existing = canAttemptMerge(incident, canonicalKey)
       ? this.findMergeCandidate(canonicalKey, hazardCategory, false)
       : undefined;
 
@@ -187,74 +391,14 @@ export class IncidentStore {
       return { record: incident, merged: false };
     }
 
-    const existingRank = URGENCY_RANK[existing.extracted.urgency];
-    const incomingRank = URGENCY_RANK[incident.extracted.urgency];
-    const nextUrgency =
-      incomingRank > existingRank ? incident.extracted.urgency : existing.extracted.urgency;
-
-    const mergedInjuries =
-      existing.extracted.injuries || incident.extracted.injuries
-        ? Array.from(
-            new Set([
-              ...(existing.extracted.injuries ?? []),
-              ...(incident.extracted.injuries ?? []),
-            ]),
-          )
-        : null;
-
-    const mergedResources = Array.from(
-      new Set([...existing.extracted.resourcesNeeded, ...incident.extracted.resourcesNeeded]),
-    );
-
-    const mergedPeople =
-      existing.extracted.peopleCount !== null && incident.extracted.peopleCount !== null
-        ? Math.max(existing.extracted.peopleCount, incident.extracted.peopleCount)
-        : existing.extracted.peopleCount ?? incident.extracted.peopleCount;
-
-    const nextScore = Math.min(
-      100,
-      Math.max(existing.priorityScore, incident.priorityScore) + 2,
-    );
-
-    const verificationReasons = Array.from(
-      new Set([...existing.verificationReasons, ...incident.verificationReasons]),
-    );
-
-    const nextMergedCount = existing.mergedCount + 1;
-    const mergedTrace = incident.pipelineTrace.map((stage) =>
-      stage.agent === 'Deduper'
-        ? {
-            ...stage,
-            summary: `Merged into cluster ${existing.clusterId} (count=${nextMergedCount})`,
-          }
-        : stage,
-    );
-
-    const mergedRecord: IncidentRecord = {
-      ...existing,
-      updatedAt: new Date().toISOString(),
-      extracted: {
-        ...existing.extracted,
-        urgency: nextUrgency,
-        peopleCount: mergedPeople,
-        injuries: mergedInjuries,
-        resourcesNeeded: mergedResources,
-        confidence: Math.max(existing.extracted.confidence, incident.extracted.confidence),
-      },
-      priorityScore: nextScore,
-      needsVerification: existing.needsVerification || incident.needsVerification,
-      verificationReasons,
-      mergedCount: nextMergedCount,
-      mergedSources: [...existing.mergedSources, ...incident.mergedSources],
-      suggestedPlan:
-        incomingRank > existingRank ? incident.suggestedPlan : existing.suggestedPlan,
-      pipelineTrace: mergedTrace,
-    };
-
+    const mergedRecord = mergeIncidentRecords(existing, incident);
     this.records.set(existing.id, mergedRecord);
     return { record: mergedRecord, merged: true };
   }
 
+  /**
+   * Applies an operator verification action (confirm, reject, or edit) to an existing incident.
+   */
   verifyIncident(id: string, payload: VerifyAction): IncidentRecord | null {
     const existing = this.records.get(id);
     if (!existing) return null;
@@ -265,78 +409,21 @@ export class IncidentStore {
         ? cleanOperatorText(payload.operatorNotes) || null
         : existing.operatorNotes;
 
-    if (payload.action === 'reject') {
-      const rejected: IncidentRecord = {
-        ...existing,
-        updatedAt: now,
-        verificationStatus: 'rejected',
-        needsVerification: false,
-        operatorNotes,
-      };
-      this.records.set(id, rejected);
-      return rejected;
+    if (payload.action === 'reject' || payload.action === 'confirm') {
+      const resolved = resolveSimpleVerification(existing, payload.action, operatorNotes, now);
+      this.records.set(id, resolved);
+      return resolved;
     }
 
-    if (payload.action === 'confirm') {
-      const confirmed: IncidentRecord = {
-        ...existing,
-        updatedAt: now,
-        verificationStatus: 'confirmed',
-        needsVerification: false,
-        operatorNotes,
-      };
-      this.records.set(id, confirmed);
-      return confirmed;
-    }
-
-    const edits = payload.edits ?? {};
-    const nextExtracted: ExtractedIncidentFields = { ...existing.extracted };
-    let nextCanonicalKey = this.meta.get(id)?.canonicalKey ?? null;
-
-    if (edits.location !== undefined) {
-      if (edits.location === null || !edits.location.trim()) {
-        nextExtracted.location = null;
-        nextExtracted.locationVerified = false;
-        nextExtracted.coordinates = null;
-        nextCanonicalKey = null;
-      } else {
-        const cleanedLoc = cleanOperatorText(edits.location);
-        const verified = verifyLocationName(cleanedLoc);
-        nextExtracted.location = verified.location;
-        nextExtracted.locationVerified = verified.locationVerified;
-        nextExtracted.coordinates = verified.coordinates;
-        nextCanonicalKey = verified.canonicalKey;
-      }
-    }
-
-    if (edits.peopleCount !== undefined) {
-      nextExtracted.peopleCount = edits.peopleCount;
-    }
-    if (edits.injuries !== undefined) {
-      nextExtracted.injuries =
-        edits.injuries && edits.injuries.length > 0
-          ? edits.injuries.map((item) => cleanOperatorText(item)).filter(Boolean)
-          : null;
-    }
-    if (edits.resourcesNeeded !== undefined) {
-      nextExtracted.resourcesNeeded = edits.resourcesNeeded
-        .map((item) => cleanOperatorText(item))
-        .filter(Boolean);
-    }
-    if (edits.urgency !== undefined) {
-      nextExtracted.urgency = edits.urgency;
-    }
-    if (edits.reason !== undefined) {
-      const cleanedReason = cleanOperatorText(edits.reason);
-      if (cleanedReason) nextExtracted.reason = cleanedReason;
-    }
+    const existingMeta = this.meta.get(id);
+    const { nextExtracted, nextCanonicalKey } = applyIncidentEdits(
+      existing.extracted,
+      payload.edits ?? {},
+      existingMeta?.canonicalKey ?? null,
+    );
 
     const nextScore = computePriorityScore(nextExtracted, existing.securityFlags);
-    const stillNeedsVerification =
-      nextExtracted.location === null ||
-      !nextExtracted.locationVerified ||
-      existing.securityFlags.promptInjectionDetected ||
-      existing.securityFlags.prankSuspected;
+    const needsVerification = stillRequiresVerification(nextExtracted, existing.securityFlags);
 
     const updated: IncidentRecord = {
       ...existing,
@@ -344,14 +431,11 @@ export class IncidentStore {
       extracted: nextExtracted,
       priorityScore: nextScore,
       verificationStatus: 'edited',
-      needsVerification: stillNeedsVerification,
-      verificationReasons: stillNeedsVerification
-        ? existing.verificationReasons
-        : [],
+      needsVerification,
+      verificationReasons: needsVerification ? existing.verificationReasons : [],
       operatorNotes,
     };
 
-    const existingMeta = this.meta.get(id);
     this.records.set(id, updated);
     this.meta.set(id, {
       canonicalKey: nextCanonicalKey,

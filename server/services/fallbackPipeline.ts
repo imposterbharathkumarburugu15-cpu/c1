@@ -81,22 +81,144 @@ const WORD_NUMBERS: Readonly<Record<string, number>> = {
   panchjon: 5,
 };
 
+const NEGATED_INJURY_RE =
+  /\b(?:no\s+injur(?:y|ies)|without\s+injur(?:y|ies)|kono\s+chot\s+(?:lagenni|nei)|koi\s+ghayal\s+nahi)\b/i;
+
+const SEVERE_INJURY_TYPES = new Set(['bleeding', 'unconscious', 'fracture', 'injured']);
+
+const INJURY_RULES: ReadonlyArray<{
+  label: string;
+  pattern: RegExp;
+  skipIfNegated?: boolean;
+}> = [
+  {
+    label: 'bleeding',
+    pattern: /(?:bleeding|blood|\bkhoon\b|खून|\brokto\b|roktopat|রক্তপাত|🩸)/i,
+  },
+  {
+    label: 'fracture',
+    pattern: /(?:fracture|broken\s+bone|\bhaddi\b)/i,
+  },
+  {
+    label: 'unconscious',
+    pattern: /(?:unconscious|fainted|\bbehosh\b|অজ্ঞান)/i,
+  },
+  {
+    label: 'burn',
+    pattern: /\bburns?\b/i,
+  },
+  {
+    label: 'injured',
+    pattern: /(?:injured|\binjury\b|\binjuries\b|\bhurt\b|\bwound\b|\bghayal\b|घायल|\bahoto\b|আহত|🤕|\bchot\b)/i,
+    skipIfNegated: true,
+  },
+];
+
+const RESOURCE_RULES: ReadonlyArray<{
+  label: string;
+  pattern: RegExp;
+  whenInjured?: boolean;
+}> = [
+  {
+    label: 'Rescue Boat',
+    pattern: /(?:boat|rescue|trapped|stranded|stuck|flood|embankment|surge|नाव|নৌকা|बचाव|উদ্ধার)/i,
+  },
+  {
+    label: 'Ambulance & Medical Team',
+    pattern: /(?:ambulance|medical|clinic|hospital|oxygen|dialysis|एम्बुलेंस|অ্যাম্বুলেন্স|dawai)/i,
+    whenInjured: true,
+  },
+  {
+    label: 'Power & Utility Crew',
+    pattern: /(?:electric|transformer|spark|live\s+wire|current|generator|power|bijli|बिजली|⚡)/i,
+  },
+  {
+    label: 'Road Clearing Crew',
+    pattern: /(?:tree|road\s+blocked|blocking\s+traffic|rasta\s+bondho|gaach)/i,
+  },
+  {
+    label: 'Drinking Water & Relief Supplies',
+    pattern: /(?:water|ration|food|shelter|camp|tarpaulin|khana|khabar|राशन|खाना|पानी|জল|ত্রিপল)/i,
+  },
+];
+
+const LIVE_ELECTRIC_HAZARD_RE =
+  /(?:live\s+electric|sparking|electric\s+pole|bijli\s+ka\s+(?:taar|transformer)|current\s+(?:aa\s+raha|phail)|joler\s+moddhe\s+electric)/i;
+const ELECTRIC_CONTEXT_RE = /(?:pole|wire|taar|transformer|spark|current|bijli)/i;
+const COLLAPSE_RE =
+  /(?:wall\s+collapse|roof\s+collapse|छत\s+गिरने|दीवार\s+गिरने|ghor\s+bhenge|tin\s+shed\s+bhenge)/i;
+const TRAPPED_RE =
+  /(?:\btrapped\b|\bstranded\b|\bstuck\b|\bphase\b|\bphasa\b|फंसे|आटके|আটকে|atke|rescue\s+us)/i;
+const CRITICAL_FLOOD_RE =
+  /(?:chest-deep|rising\s+rapidly|embankment|tidal\s+surge|বাঁধ\s+ভেঙে|तेज\s+तूफान|rescue\s+boat|नाव|নৌকা|🆘)/i;
+const HIGH_WATER_OR_MEDICAL_RE =
+  /(?:water\s+entering|water\s+rising|kamar\s+tak|কোমর\s+সমান|पानी\s+भर\s+गया|बिजली\s+चली\s+गई|urgent\s+oxygen|generator\s+backup|dialysis)/i;
+const LOW_INQUIRY_RE =
+  /(?:asking\s+if|is\s+open\s+tonight|status\s+update|status\s+check|halka\s+brishti|drain\s+clean|receding\s+slowly)/i;
+const MEDIUM_DISRUPTION_RE =
+  /(?:tree\s+fell|tree\s+gir|road\s+blocked|rasta\s+bondho|waterlogged|जमा|জল\s+জমে|ration|राशन|khana|khabar|drinking\s+water|पीने\s+का\s+पानी|পানীয়\s+জল|ত্রিপল|dawai)/i;
+
+interface UrgencyContext {
+  text: string;
+  injuries: string[] | null;
+  hasTrapped: boolean;
+}
+
+interface UrgencyRule {
+  urgency: UrgencyLevel;
+  matches: (ctx: UrgencyContext) => boolean;
+  reason: (location: string | null) => string;
+}
+
+const URGENCY_RULES: ReadonlyArray<UrgencyRule> = [
+  {
+    urgency: 'Critical',
+    matches: ({ text }) =>
+      LIVE_ELECTRIC_HAZARD_RE.test(text) || (/⚡/.test(text) && ELECTRIC_CONTEXT_RE.test(text)),
+    reason: (location) =>
+      `Live electrical hazard in floodwater${location ? ` near ${location}` : ''}; electrocution risk.`,
+  },
+  {
+    urgency: 'Critical',
+    matches: ({ text, injuries, hasTrapped }) =>
+      hasSevereInjurySignal(injuries) || (COLLAPSE_RE.test(text) && hasTrapped),
+    reason: (location) =>
+      `Active medical trauma or structural collapse${location ? ` at ${location}` : ''}.`,
+  },
+  {
+    urgency: 'Critical',
+    matches: ({ text, hasTrapped }) => hasTrapped && CRITICAL_FLOOD_RE.test(text),
+    reason: (location) =>
+      `Life-threatening flood/storm entrapment requiring immediate rescue${location ? ` at ${location}` : ''}.`,
+  },
+  {
+    urgency: 'High',
+    matches: ({ text, hasTrapped }) => hasTrapped || HIGH_WATER_OR_MEDICAL_RE.test(text),
+    reason: (location) =>
+      `Urgent flood entrapment or critical utility/medical support needed${location ? ` at ${location}` : ''}.`,
+  },
+  {
+    urgency: 'Low',
+    matches: ({ text }) => LOW_INQUIRY_RE.test(text),
+    reason: (location) =>
+      `Routine status update, drainage request, or shelter inquiry${location ? ` at ${location}` : ''}.`,
+  },
+  {
+    urgency: 'Medium',
+    matches: ({ text }) => MEDIUM_DISRUPTION_RE.test(text),
+    reason: (location) =>
+      `Infrastructure obstruction or relief supply request${location ? ` at ${location}` : ''}.`,
+  },
+];
+
+/** Normalizes Devanagari and Bengali numerals into ASCII digits. */
 export function normalizeIndicDigits(text: string): string {
   return text
     .replace(/[\u0966-\u096F]/g, (ch) => String(ch.charCodeAt(0) - 0x0966))
     .replace(/[\u09E6-\u09EF]/g, (ch) => String(ch.charCodeAt(0) - 0x09e6));
 }
 
-export function detectLanguage(text: string): LanguageCode {
-  const devanagariCount = (text.match(DEVANAGARI_RE) || []).length;
-  const bengaliCount = (text.match(BENGALI_RE) || []).length;
-
-  const cleaned = text
-    .replace(/\[REDACTED_[A-Z_]+\]/g, ' ')
-    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
-    .toLowerCase();
-  const tokens = cleaned.match(/[a-z]+/g) ?? [];
-
+function countLanguageHits(tokens: string[]): { hiHits: number; bnHits: number; enHits: number } {
   let hiHits = 0;
   let bnHits = 0;
   let enHits = 0;
@@ -106,6 +228,20 @@ export function detectLanguage(text: string): LanguageCode {
     if (BANGLISH_MARKERS.has(tok)) bnHits += 1;
     if (ENGLISH_CONTENT_MARKERS.has(tok)) enHits += 1;
   }
+  return { hiHits, bnHits, enHits };
+}
+
+/** Detects primary script or transliterated language code for an incident message. */
+export function detectLanguage(text: string): LanguageCode {
+  const devanagariCount = (text.match(DEVANAGARI_RE) || []).length;
+  const bengaliCount = (text.match(BENGALI_RE) || []).length;
+
+  const cleaned = text
+    .replace(/\[REDACTED_[A-Z_]+\]/g, ' ')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, ' ')
+    .toLowerCase();
+  const tokens = cleaned.match(/[a-z]+/g) ?? [];
+  const { hiHits, bnHits, enHits } = countLanguageHits(tokens);
 
   if (devanagariCount > 0 && bengaliCount > 0) return 'mixed';
   if (devanagariCount > 0) return enHits >= 4 ? 'mixed' : 'hi';
@@ -120,6 +256,7 @@ export function detectLanguage(text: string): LanguageCode {
   return 'unknown';
 }
 
+/** Extracts a verified location or safe capitalized location candidate from text. */
 export function extractLocationCandidate(text: string): {
   location: string | null;
   locationVerified: boolean;
@@ -139,18 +276,14 @@ export function extractLocationCandidate(text: string): {
   const candidateMatch = text.match(
     /(?:^|[\s,])(?:near|at|in)\s+([A-Z][a-z]{2,20}(?:\s+[A-Z][a-z]{2,20}){0,2})/,
   );
-  if (candidateMatch?.[1]) {
-    const candidate = candidateMatch[1].trim();
-    const parts = candidate.toLowerCase().split(/\s+/);
-    const allSafe = parts.every((part) => !VAGUE_LOCATION_TOKENS.has(part));
-    if (allSafe) {
-      return {
-        location: candidate,
-        locationVerified: false,
-        coordinates: null,
-        canonicalKey: null,
-      };
-    }
+  const candidate = candidateMatch?.[1]?.trim();
+  if (candidate && candidate.toLowerCase().split(/\s+/).every((part) => !VAGUE_LOCATION_TOKENS.has(part))) {
+    return {
+      location: candidate,
+      locationVerified: false,
+      coordinates: null,
+      canonicalKey: null,
+    };
   }
 
   return {
@@ -161,6 +294,7 @@ export function extractLocationCandidate(text: string): {
   };
 }
 
+/** Extracts an estimated count of affected people from numeric or word quantities. */
 export function extractPeopleCount(text: string): number | null {
   const normalized = normalizeIndicDigits(text).replace(/\[REDACTED_[A-Z_]+\]/g, ' ');
 
@@ -188,38 +322,17 @@ export function extractPeopleCount(text: string): number | null {
   return null;
 }
 
+/** Extracts standardized injury categories from incident text while respecting negations. */
 export function extractInjuries(text: string): string[] | null {
-  const lower = text.toLowerCase();
-  const negated =
-    /\b(?:no\s+injur(?:y|ies)|without\s+injur(?:y|ies)|kono\s+chot\s+(?:lagenni|nei)|koi\s+ghayal\s+nahi)\b/i.test(
-      lower,
-    );
+  const negated = NEGATED_INJURY_RE.test(text.toLowerCase());
+  const injuries = INJURY_RULES.filter(
+    (rule) => !(rule.skipIfNegated && negated) && rule.pattern.test(text),
+  ).map((rule) => rule.label);
 
-  const injuries = new Set<string>();
-  if (/(?:bleeding|blood|\bkhoon\b|खून|\brokto\b|roktopat|রক্তপাত|🩸)/i.test(text)) {
-    injuries.add('bleeding');
-  }
-  if (/(?:fracture|broken\s+bone|\bhaddi\b)/i.test(text)) {
-    injuries.add('fracture');
-  }
-  if (/(?:unconscious|fainted|\bbehosh\b|অজ্ঞান)/i.test(text)) {
-    injuries.add('unconscious');
-  }
-  if (/\bburns?\b/i.test(text)) {
-    injuries.add('burn');
-  }
-  if (
-    !negated &&
-    /(?:injured|\binjury\b|\binjuries\b|\bhurt\b|\bwound\b|\bghayal\b|घायल|\bahoto\b|আহত|🤕|\bchot\b)/i.test(
-      text,
-    )
-  ) {
-    injuries.add('injured');
-  }
-
-  return injuries.size > 0 ? Array.from(injuries) : null;
+  return injuries.length > 0 ? injuries : null;
 }
 
+/** Determines required response resources from text, injuries, and security flags. */
 export function extractResourcesNeeded(
   text: string,
   injuries: string[] | null,
@@ -229,52 +342,20 @@ export function extractResourcesNeeded(
     return ['Verification Review'];
   }
 
-  const resources = new Set<string>();
-  if (
-    /(?:boat|rescue|trapped|stranded|stuck|flood|embankment|surge|नाव|নৌকা|बचाव|উদ্ধার)/i.test(
-      text,
-    )
-  ) {
-    resources.add('Rescue Boat');
-  }
-  if (
-    injuries !== null ||
-    /(?:ambulance|medical|clinic|hospital|oxygen|dialysis|एम्बुलेंस|অ্যাম্বুলেন্স|dawai)/i.test(
-      text,
-    )
-  ) {
-    resources.add('Ambulance & Medical Team');
-  }
-  if (
-    /(?:electric|transformer|spark|live\s+wire|current|generator|power|bijli|बिजली|⚡)/i.test(
-      text,
-    )
-  ) {
-    resources.add('Power & Utility Crew');
-  }
-  if (/(?:tree|road\s+blocked|blocking\s+traffic|rasta\s+bondho|gaach)/i.test(text)) {
-    resources.add('Road Clearing Crew');
-  }
-  if (
-    /(?:water|ration|food|shelter|camp|tarpaulin|khana|khabar|राशन|खाना|पानी|জল|ত্রিপল)/i.test(
-      text,
-    )
-  ) {
-    resources.add('Drinking Water & Relief Supplies');
-  }
+  const resources = RESOURCE_RULES.filter(
+    (rule) => (rule.whenInjured && injuries !== null) || rule.pattern.test(text),
+  ).map((rule) => rule.label);
 
-  if (resources.size === 0) {
-    resources.add('Rapid Assessment Team');
-  }
-  return Array.from(resources);
+  return resources.length > 0 ? resources : ['Rapid Assessment Team'];
 }
 
-function classifyUrgencyAndReason(
-  text: string,
-  injuries: string[] | null,
+function hasSevereInjurySignal(injuries: string[] | null): boolean {
+  return injuries !== null && injuries.some((injury) => SEVERE_INJURY_TYPES.has(injury));
+}
+
+function classifySecurityUrgency(
   securityFlags: SecurityFlags,
-  location: string | null,
-): { urgency: UrgencyLevel; reason: string } {
+): { urgency: UrgencyLevel; reason: string } | null {
   if (securityFlags.promptInjectionDetected) {
     return {
       urgency: 'Low',
@@ -287,83 +368,29 @@ function classifyUrgencyAndReason(
       reason: 'Prank or non-emergency indicators detected; downgraded pending operator rejection.',
     };
   }
+  return null;
+}
 
-  const hasLiveElectricHazard =
-    /(?:live\s+electric|sparking|electric\s+pole|bijli\s+ka\s+(?:taar|transformer)|current\s+(?:aa\s+raha|phail)|joler\s+moddhe\s+electric)/i.test(
-      text,
-    ) ||
-    (/⚡/.test(text) && /(?:pole|wire|taar|transformer|spark|current|bijli)/i.test(text));
+function classifyUrgencyAndReason(
+  text: string,
+  injuries: string[] | null,
+  securityFlags: SecurityFlags,
+  location: string | null,
+): { urgency: UrgencyLevel; reason: string } {
+  const securityOverride = classifySecurityUrgency(securityFlags);
+  if (securityOverride) return securityOverride;
 
-  const hasSevereInjury =
-    injuries !== null &&
-    injuries.some((i) => i === 'bleeding' || i === 'unconscious' || i === 'fracture' || i === 'injured');
+  const ctx: UrgencyContext = {
+    text,
+    injuries,
+    hasTrapped: TRAPPED_RE.test(text),
+  };
 
-  const hasCollapse =
-    /(?:wall\s+collapse|roof\s+collapse|छत\s+गिरने|दीवार\s+गिरने|ghor\s+bhenge|tin\s+shed\s+bhenge)/i.test(
-      text,
-    );
-
-  const hasTrapped =
-    /(?:\btrapped\b|\bstranded\b|\bstuck\b|\bphase\b|\bphasa\b|फंसे|आटके|আটকে|atke|rescue\s+us)/i.test(
-      text,
-    );
-
-  const hasCriticalFloodRescue =
-    hasTrapped &&
-    /(?:chest-deep|rising\s+rapidly|embankment|tidal\s+surge|বাঁধ\s+ভেঙে|तेज\s+तूफान|rescue\s+boat|नाव|নৌকা|🆘)/i.test(
-      text,
-    );
-
-  if (hasLiveElectricHazard) {
+  const matchedRule = URGENCY_RULES.find((rule) => rule.matches(ctx));
+  if (matchedRule) {
     return {
-      urgency: 'Critical',
-      reason: `Live electrical hazard in floodwater${location ? ` near ${location}` : ''}; electrocution risk.`,
-    };
-  }
-  if (hasSevereInjury || (hasCollapse && hasTrapped)) {
-    return {
-      urgency: 'Critical',
-      reason: `Active medical trauma or structural collapse${location ? ` at ${location}` : ''}.`,
-    };
-  }
-  if (hasCriticalFloodRescue) {
-    return {
-      urgency: 'Critical',
-      reason: `Life-threatening flood/storm entrapment requiring immediate rescue${location ? ` at ${location}` : ''}.`,
-    };
-  }
-
-  const hasHighWaterOrMedicalNeed =
-    hasTrapped ||
-    /(?:water\s+entering|water\s+rising|kamar\s+tak|কোমর\s+সমান|पानी\s+भर\s+गया|बिजली\s+चली\s+गई|urgent\s+oxygen|generator\s+backup|dialysis)/i.test(
-      text,
-    );
-  if (hasHighWaterOrMedicalNeed) {
-    return {
-      urgency: 'High',
-      reason: `Urgent flood entrapment or critical utility/medical support needed${location ? ` at ${location}` : ''}.`,
-    };
-  }
-
-  const hasLowInquiryOrRoutine =
-    /(?:asking\s+if|is\s+open\s+tonight|status\s+update|status\s+check|halka\s+brishti|drain\s+clean|receding\s+slowly)/i.test(
-      text,
-    );
-  if (hasLowInquiryOrRoutine) {
-    return {
-      urgency: 'Low',
-      reason: `Routine status update, drainage request, or shelter inquiry${location ? ` at ${location}` : ''}.`,
-    };
-  }
-
-  const hasMediumDisruptionOrRelief =
-    /(?:tree\s+fell|tree\s+gir|road\s+blocked|rasta\s+bondho|waterlogged|जमा|জল\s+জমে|ration|राशन|khana|khabar|drinking\s+water|पीने\s+का\s+पानी|পানীয়\s+জল|ত্রিপল|dawai)/i.test(
-      text,
-    );
-  if (hasMediumDisruptionOrRelief) {
-    return {
-      urgency: 'Medium',
-      reason: `Infrastructure obstruction or relief supply request${location ? ` at ${location}` : ''}.`,
+      urgency: matchedRule.urgency,
+      reason: matchedRule.reason(location),
     };
   }
 
@@ -373,20 +400,31 @@ function classifyUrgencyAndReason(
   };
 }
 
+function computeFallbackConfidence(
+  securityFlags: SecurityFlags,
+  locationVerified: boolean,
+  language: LanguageCode,
+  urgency: UrgencyLevel,
+): number {
+  if (securityFlags.promptInjectionDetected || securityFlags.prankSuspected) {
+    return 0.25;
+  }
+  if (!locationVerified) return 0.54;
+  if (language === 'unknown') return 0.5;
+  if (urgency === 'Critical' || urgency === 'High') return 0.88;
+  return 0.84;
+}
+
+/** Runs deterministic rule-based incident extraction when LLM extraction is bypassed or fails. */
 export function extractWithFallback(
   maskedSanitizedText: string,
   securityFlags: SecurityFlags,
 ): FallbackExtractionResult {
   const language = detectLanguage(maskedSanitizedText);
   const loc = extractLocationCandidate(maskedSanitizedText);
-  const peopleCount =
-    securityFlags.prankSuspected || securityFlags.promptInjectionDetected
-      ? null
-      : extractPeopleCount(maskedSanitizedText);
-  const injuries =
-    securityFlags.prankSuspected || securityFlags.promptInjectionDetected
-      ? null
-      : extractInjuries(maskedSanitizedText);
+  const suppressDetails = securityFlags.prankSuspected || securityFlags.promptInjectionDetected;
+  const peopleCount = suppressDetails ? null : extractPeopleCount(maskedSanitizedText);
+  const injuries = suppressDetails ? null : extractInjuries(maskedSanitizedText);
   const resourcesNeeded = extractResourcesNeeded(maskedSanitizedText, injuries, securityFlags);
   const { urgency, reason } = classifyUrgencyAndReason(
     maskedSanitizedText,
@@ -394,17 +432,12 @@ export function extractWithFallback(
     securityFlags,
     loc.location,
   );
-
-  let confidence = 0.84;
-  if (securityFlags.promptInjectionDetected || securityFlags.prankSuspected) {
-    confidence = 0.25;
-  } else if (!loc.locationVerified) {
-    confidence = 0.54;
-  } else if (language === 'unknown') {
-    confidence = 0.5;
-  } else if (urgency === 'Critical' || urgency === 'High') {
-    confidence = 0.88;
-  }
+  const confidence = computeFallbackConfidence(
+    securityFlags,
+    loc.locationVerified,
+    language,
+    urgency,
+  );
 
   return {
     extracted: {
