@@ -107,12 +107,6 @@ export default function App({
   }, []);
 
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = uiLang;
-    }
-  }, [uiLang]);
-
-  useEffect(() => {
     if (initialIncidents.length === 0) {
       void loadWorkspaceData();
     }
