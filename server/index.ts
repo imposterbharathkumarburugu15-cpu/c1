@@ -5,5 +5,5 @@ const port = Number(process.env.PORT) || 3001;
 const app = createApp();
 
 app.listen(port, () => {
-  console.log(`CrisisSense server listening on http://localhost:${port}`);
+  console.info(`CrisisSense server listening on http://localhost:${port}`);
 });

@@ -1,4 +1,4 @@
-/// <reference path="../src/speech.d.ts" />
+import type {} from '../src/speech.d.ts';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import request from 'supertest';

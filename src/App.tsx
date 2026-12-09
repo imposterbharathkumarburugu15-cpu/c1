@@ -48,6 +48,12 @@ export default function App({
   initialTrustReport = null,
 }: AppProps) {
   const [uiLang, setUiLang] = useState<UILanguage>(initialUiLang);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = uiLang;
+    }
+  }, [uiLang]);
   const [activeTab, setActiveTab] = useState<'command' | 'trust'>(initialTab);
   const [pipelineMode, setPipelineMode] = useState<'gemini' | 'fallback'>(
     'fallback',

@@ -15,7 +15,7 @@ interface CaseEvaluationResult {
   record: IncidentRecord;
 }
 
-const EVALUATED_LANGUAGES = ['en', 'hi', 'bn', 'mixed'] as const;
+type EvaluatedLanguage = 'en' | 'hi' | 'bn' | 'mixed';
 const LIVE_MODE_CONCURRENCY = 3;
 
 function safeDivide(numerator: number, denominator: number): number {
@@ -129,7 +129,7 @@ function computeFalseMergeCount(results: ReadonlyArray<CaseEvaluationResult>): n
 
 function computePerLanguageMetric(
   results: ReadonlyArray<CaseEvaluationResult>,
-  language: (typeof EVALUATED_LANGUAGES)[number],
+  language: EvaluatedLanguage,
 ): PerLanguageMetric {
   const bucket = results.filter((item) => item.tc.expectedLanguage === language);
   const total = bucket.length;

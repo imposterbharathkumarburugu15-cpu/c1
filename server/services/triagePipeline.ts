@@ -67,71 +67,90 @@ function escapeRegex(value: string): string {
 function sourceContainsUnverifiedLocation(maskedText: string, location: string): boolean {
   const escaped = escapeRegex(location.trim());
   if (!escaped) return false;
+  // eslint-disable-next-line no-control-regex
   if (/^[\x00-\x7F]+$/.test(location)) {
     return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i').test(maskedText);
   }
   return maskedText.toLowerCase().includes(location.trim().toLowerCase());
 }
 
-function auditExtraction(
-  maskedText: string,
-  candidate: ExtractedIncidentFields,
-  initialCanonicalKey: string | null,
-): {
-  audited: ExtractedIncidentFields;
-  canonicalKey: string | null;
-  audit: AuditResult;
-} {
-  const hallucinatedFields: string[] = [];
-  const correctionsApplied: string[] = [];
-  const audited: ExtractedIncidentFields = { ...candidate };
-  let canonicalKey = initialCanonicalKey;
+/**
+ * Clears unverified location fields on an audited extraction and records the correction.
+ */
+function clearAuditedLocation(
+  audited: ExtractedIncidentFields,
+  reason: string,
+  hallucinatedFields: string[],
+  correctionsApplied: string[],
+): null {
+  hallucinatedFields.push('location');
+  correctionsApplied.push(reason);
+  audited.location = null;
+  audited.locationVerified = false;
+  audited.coordinates = null;
+  return null;
+}
 
-  if (audited.location !== null) {
-    if (isVagueLocation(audited.location)) {
-      hallucinatedFields.push('location');
-      correctionsApplied.push(
-        `Nulled vague or generic location "${audited.location}"`,
-      );
-      audited.location = null;
-      audited.locationVerified = false;
-      audited.coordinates = null;
-      canonicalKey = null;
-    } else {
-      const verified = verifyLocationName(audited.location);
-      if (verified.locationVerified && verified.canonicalKey) {
-        if (!textContainsPlaceAlias(maskedText, verified.canonicalKey)) {
-          hallucinatedFields.push('location');
-          correctionsApplied.push(
-            `Nulled fabricated gazetteer location "${audited.location}" absent from source text`,
-          );
-          audited.location = null;
-          audited.locationVerified = false;
-          audited.coordinates = null;
-          canonicalKey = null;
-        } else {
-          audited.location = verified.location;
-          audited.locationVerified = true;
-          audited.coordinates = verified.coordinates;
-          canonicalKey = verified.canonicalKey;
-        }
-      } else if (!sourceContainsUnverifiedLocation(maskedText, audited.location)) {
-        hallucinatedFields.push('location');
-        correctionsApplied.push(
-          `Nulled unsupported location "${audited.location}" absent from source text`,
-        );
-        audited.location = null;
-        audited.locationVerified = false;
-        audited.coordinates = null;
-        canonicalKey = null;
-      } else {
-        audited.locationVerified = false;
-        audited.coordinates = null;
-        canonicalKey = null;
-      }
-    }
+/**
+ * Verifies the extracted location against vagueness rules, the gazetteer, and source text.
+ */
+function auditLocationField(
+  maskedText: string,
+  audited: ExtractedIncidentFields,
+  initialCanonicalKey: string | null,
+  hallucinatedFields: string[],
+  correctionsApplied: string[],
+): string | null {
+  if (audited.location === null) return initialCanonicalKey;
+
+  if (isVagueLocation(audited.location)) {
+    return clearAuditedLocation(
+      audited,
+      `Nulled vague or generic location "${audited.location}"`,
+      hallucinatedFields,
+      correctionsApplied,
+    );
   }
 
+  const verified = verifyLocationName(audited.location);
+  if (verified.locationVerified && verified.canonicalKey) {
+    if (!textContainsPlaceAlias(maskedText, verified.canonicalKey)) {
+      return clearAuditedLocation(
+        audited,
+        `Nulled fabricated gazetteer location "${audited.location}" absent from source text`,
+        hallucinatedFields,
+        correctionsApplied,
+      );
+    }
+    audited.location = verified.location;
+    audited.locationVerified = true;
+    audited.coordinates = verified.coordinates;
+    return verified.canonicalKey;
+  }
+
+  if (!sourceContainsUnverifiedLocation(maskedText, audited.location)) {
+    return clearAuditedLocation(
+      audited,
+      `Nulled unsupported location "${audited.location}" absent from source text`,
+      hallucinatedFields,
+      correctionsApplied,
+    );
+  }
+
+  audited.locationVerified = false;
+  audited.coordinates = null;
+  return null;
+}
+
+/**
+ * Verifies coordinates, peopleCount, and injuries against source-text evidence.
+ */
+function auditSupportingFields(
+  maskedText: string,
+  audited: ExtractedIncidentFields,
+  hallucinatedFields: string[],
+  correctionsApplied: string[],
+): void {
   if (audited.coordinates !== null && !audited.locationVerified) {
     hallucinatedFields.push('coordinates');
     correctionsApplied.push('Nulled coordinates because location is unverified');
@@ -158,6 +177,32 @@ function auditExtraction(
       }
     }
   }
+}
+
+/**
+ * Audits candidate extracted fields against source text and gazetteer grounding rules.
+ */
+function auditExtraction(
+  maskedText: string,
+  candidate: ExtractedIncidentFields,
+  initialCanonicalKey: string | null,
+): {
+  audited: ExtractedIncidentFields;
+  canonicalKey: string | null;
+  audit: AuditResult;
+} {
+  const hallucinatedFields: string[] = [];
+  const correctionsApplied: string[] = [];
+  const audited: ExtractedIncidentFields = { ...candidate };
+
+  const canonicalKey = auditLocationField(
+    maskedText,
+    audited,
+    initialCanonicalKey,
+    hallucinatedFields,
+    correctionsApplied,
+  );
+  auditSupportingFields(maskedText, audited, hallucinatedFields, correctionsApplied);
 
   const hallucinationDetected = hallucinatedFields.length > 0;
   return {
@@ -175,6 +220,63 @@ function auditExtraction(
   };
 }
 
+interface ResourceSuggestionRule {
+  teamType: string;
+  resources: string[];
+  rationale: string;
+  matches: (maskedText: string, extracted: ExtractedIncidentFields) => boolean;
+}
+
+const RESOURCE_SUGGESTION_RULES: ReadonlyArray<ResourceSuggestionRule> = [
+  {
+    teamType: 'Emergency Medical Team',
+    resources: ['ALS Ambulance', 'Trauma & Oxygen Kit'],
+    rationale: 'Active injuries or critical medical dependency reported.',
+    matches: (maskedText, extracted) =>
+      (extracted.injuries !== null && extracted.injuries.length > 0) ||
+      /(?:ambulance|medical|clinic|hospital|oxygen|dialysis|bleeding|fracture|unconscious|घायल|आহত|आহত|খুন|खून|রক্ত)/i.test(
+        maskedText,
+      ),
+  },
+  {
+    teamType: 'Power & Utility Crew',
+    resources: ['Line Isolation Team', 'Portable Backup Generator'],
+    rationale: 'Live electrical hazard or critical power outage reported.',
+    matches: (maskedText) =>
+      /(?:electric|transformer|spark|live\s+wire|current|generator|bijli|बिजली|⚡)/i.test(
+        maskedText,
+      ),
+  },
+  {
+    teamType: 'NDRF Swift Water Rescue',
+    resources: ['Inflatable Rescue Boat', 'Life Jackets', 'Throw Lines'],
+    rationale: 'Victims trapped or stranded in rising floodwater or coastal surge.',
+    matches: (maskedText) =>
+      /(?:boat|rescue|trapped|stranded|stuck|flood|embankment|surge|नाव|নৌকা|फंसे|আটকে|phase)/i.test(
+        maskedText,
+      ),
+  },
+  {
+    teamType: 'Municipal Road & Debris Crew',
+    resources: ['Chainsaw Unit', 'Traffic Clearance Team'],
+    rationale: 'Fallen tree or debris blocking emergency access route.',
+    matches: (maskedText) =>
+      /(?:tree|road\s+blocked|blocking\s+traffic|rasta\s+bondho|gaach)/i.test(maskedText),
+  },
+  {
+    teamType: 'Relief & Shelter Logistics',
+    resources: ['Drinking Water Cans', 'Dry Ration Kits', 'Tarpaulin Sheets'],
+    rationale: 'Shelter provisioning or relief supply request reported.',
+    matches: (maskedText) =>
+      /(?:water|ration|food|shelter|camp|tarpaulin|khana|khabar|राशन|खाना|पानी|জল|ত্রিপল|dawai)/i.test(
+        maskedText,
+      ),
+  },
+];
+
+/**
+ * Builds prioritized advisory dispatch suggestions for an audited incident.
+ */
 function buildResourceSuggestions(
   maskedText: string,
   extracted: ExtractedIncidentFields,
@@ -195,71 +297,16 @@ function buildResourceSuggestions(
   const suggestions: ResourceSuggestion[] = [];
   let priority = 1;
 
-  if (
-    (extracted.injuries !== null && extracted.injuries.length > 0) ||
-    /(?:ambulance|medical|clinic|hospital|oxygen|dialysis|bleeding|fracture|unconscious|घायल|आহত|আহত|খুন|खून|রক্ত)/i.test(
-      maskedText,
-    )
-  ) {
-    suggestions.push({
-      priority: priority++,
-      teamType: 'Emergency Medical Team',
-      resources: ['ALS Ambulance', 'Trauma & Oxygen Kit'],
-      rationale: 'Active injuries or critical medical dependency reported.',
-      requiresOperatorApproval: true,
-    });
-  }
-
-  if (
-    /(?:electric|transformer|spark|live\s+wire|current|generator|bijli|बिजली|⚡)/i.test(
-      maskedText,
-    )
-  ) {
-    suggestions.push({
-      priority: priority++,
-      teamType: 'Power & Utility Crew',
-      resources: ['Line Isolation Team', 'Portable Backup Generator'],
-      rationale: 'Live electrical hazard or critical power outage reported.',
-      requiresOperatorApproval: true,
-    });
-  }
-
-  if (
-    /(?:boat|rescue|trapped|stranded|stuck|flood|embankment|surge|नाव|নৌকা|फंसे|আটকে|phase)/i.test(
-      maskedText,
-    )
-  ) {
-    suggestions.push({
-      priority: priority++,
-      teamType: 'NDRF Swift Water Rescue',
-      resources: ['Inflatable Rescue Boat', 'Life Jackets', 'Throw Lines'],
-      rationale: 'Victims trapped or stranded in rising floodwater or coastal surge.',
-      requiresOperatorApproval: true,
-    });
-  }
-
-  if (/(?:tree|road\s+blocked|blocking\s+traffic|rasta\s+bondho|gaach)/i.test(maskedText)) {
-    suggestions.push({
-      priority: priority++,
-      teamType: 'Municipal Road & Debris Crew',
-      resources: ['Chainsaw Unit', 'Traffic Clearance Team'],
-      rationale: 'Fallen tree or debris blocking emergency access route.',
-      requiresOperatorApproval: true,
-    });
-  }
-
-  if (
-    /(?:water|ration|food|shelter|camp|tarpaulin|khana|khabar|राशन|खाना|पानी|জল|ত্রিপল|dawai)/i.test(
-      maskedText,
-    )
-  ) {
-    suggestions.push({
-      priority: priority++,
-      teamType: 'Relief & Shelter Logistics',
-      resources: ['Drinking Water Cans', 'Dry Ration Kits', 'Tarpaulin Sheets'],
-      rationale: 'Shelter provisioning or relief supply request reported.',
-      requiresOperatorApproval: true,
-    });
+  for (const rule of RESOURCE_SUGGESTION_RULES) {
+    if (rule.matches(maskedText, extracted)) {
+      suggestions.push({
+        priority: priority++,
+        teamType: rule.teamType,
+        resources: rule.resources,
+        rationale: rule.rationale,
+        requiresOperatorApproval: true,
+      });
+    }
   }
 
   if (suggestions.length === 0) {
@@ -281,22 +328,71 @@ interface PreparedDraft {
   hazardCategory: string;
 }
 
-async function prepareTriagedDraft(
-  input: TriageMessageInput,
-  options: TriageOptions = {},
-): Promise<PreparedDraft> {
-  const now = input.timestamp || new Date().toISOString();
-  const reportId = input.id || `inc-${randomUUID().slice(0, 8)}`;
+type GeminiSuccessData = Extract<Awaited<ReturnType<typeof extractWithGemini>>, { ok: true }>['data'];
 
-  const { sanitizedText, securityFlags: initialSecurity } = sanitizeCitizenText(input.text);
-  const { maskedText, metadata: piiMetadata } = maskPII(sanitizedText);
-  let securityFlags: SecurityFlags = { ...initialSecurity };
+/**
+ * Normalizes a successful Gemini extraction payload and updates prank/injection flags if needed.
+ */
+function mapGeminiExtraction(
+  data: GeminiSuccessData,
+  securityFlags: SecurityFlags,
+): {
+  rawExtracted: ExtractedIncidentFields;
+  initialCanonicalKey: string | null;
+  securityFlags: SecurityFlags;
+} {
+  const verifiedLoc = verifyLocationName(data.location);
+  // Preserve non-empty raw location if verifyLocationName rejected it as vague so Auditor records the interception.
+  const candidateLocation =
+    verifiedLoc.location ??
+    (data.location && data.location.trim() ? data.location.trim() : null);
 
+  const updatedSecurity = data.prankOrInjectionSuspected
+    ? {
+        ...securityFlags,
+        prankSuspected: true,
+        reasons: [...securityFlags.reasons, 'Extractor flagged suspected prank/injection'],
+      }
+    : securityFlags;
+
+  return {
+    initialCanonicalKey: verifiedLoc.canonicalKey,
+    securityFlags: updatedSecurity,
+    rawExtracted: {
+      language: data.language,
+      location: candidateLocation,
+      locationVerified: verifiedLoc.locationVerified,
+      coordinates: verifiedLoc.coordinates,
+      peopleCount: data.peopleCount,
+      injuries: data.injuries,
+      resourcesNeeded: data.resourcesNeeded,
+      urgency: data.urgency,
+      confidence: data.confidence,
+      reason: data.reason,
+    },
+  };
+}
+
+/**
+ * Runs the Extractor stage using Gemini when configured and safe, or deterministic fallback otherwise.
+ */
+async function runExtractorStage(
+  maskedText: string,
+  initialSecurity: SecurityFlags,
+  options: TriageOptions,
+): Promise<{
+  rawExtracted: ExtractedIncidentFields;
+  initialCanonicalKey: string | null;
+  pipelineMode: 'gemini' | 'fallback';
+  securityFlags: SecurityFlags;
+  extractorTrace: PipelineStageTrace;
+}> {
   const extractorStart = Date.now();
   let pipelineMode: 'gemini' | 'fallback' = 'fallback';
-  let rawExtracted: ExtractedIncidentFields;
-  let initialCanonicalKey: string | null = null;
+  let securityFlags: SecurityFlags = { ...initialSecurity };
   const extractorWarnings: string[] = [];
+  let rawExtracted: ExtractedIncidentFields;
+  let initialCanonicalKey: string | null;
 
   if (securityFlags.promptInjectionDetected) {
     extractorWarnings.push('Prompt injection detected — Gemini bypassed');
@@ -307,33 +403,10 @@ async function prepareTriagedDraft(
     const geminiRes = await extractWithGemini(maskedText);
     if (geminiRes.ok) {
       pipelineMode = 'gemini';
-      const verifiedLoc = verifyLocationName(geminiRes.data.location);
-      initialCanonicalKey = verifiedLoc.canonicalKey;
-      // Preserve non-empty raw location if verifyLocationName rejected it as vague so Auditor records the interception.
-      const candidateLocation =
-        verifiedLoc.location ??
-        (geminiRes.data.location && geminiRes.data.location.trim()
-          ? geminiRes.data.location.trim()
-          : null);
-      if (geminiRes.data.prankOrInjectionSuspected) {
-        securityFlags = {
-          ...securityFlags,
-          prankSuspected: true,
-          reasons: [...securityFlags.reasons, 'Extractor flagged suspected prank/injection'],
-        };
-      }
-      rawExtracted = {
-        language: geminiRes.data.language,
-        location: candidateLocation,
-        locationVerified: verifiedLoc.locationVerified,
-        coordinates: verifiedLoc.coordinates,
-        peopleCount: geminiRes.data.peopleCount,
-        injuries: geminiRes.data.injuries,
-        resourcesNeeded: geminiRes.data.resourcesNeeded,
-        urgency: geminiRes.data.urgency,
-        confidence: geminiRes.data.confidence,
-        reason: geminiRes.data.reason,
-      };
+      const mapped = mapGeminiExtraction(geminiRes.data, securityFlags);
+      rawExtracted = mapped.rawExtracted;
+      initialCanonicalKey = mapped.initialCanonicalKey;
+      securityFlags = mapped.securityFlags;
     } else {
       extractorWarnings.push(`Gemini fallback activated: ${geminiRes.reason}`);
       const fb = extractWithFallback(maskedText, securityFlags);
@@ -346,40 +419,59 @@ async function prepareTriagedDraft(
     initialCanonicalKey = fb.canonicalKey;
   }
 
-  const extractorTrace: PipelineStageTrace = {
-    agent: 'Extractor',
-    promptVersion: PROMPT_VERSIONS.Extractor,
-    mode: pipelineMode,
-    durationMs: Math.max(1, Date.now() - extractorStart),
-    summary: `Extracted language=${rawExtracted.language}, urgency=${rawExtracted.urgency}, location=${rawExtracted.location ?? 'null'}`,
-    warnings: extractorWarnings,
-  };
-
-  // Run Auditor grounding checks before Prioritizer/Deduper so fabricated fields never propagate.
-  const auditorStart = Date.now();
-  const { audited, canonicalKey, audit } = auditExtraction(
-    maskedText,
+  return {
     rawExtracted,
     initialCanonicalKey,
-  );
-  const auditorDuration = Math.max(1, Date.now() - auditorStart);
+    pipelineMode,
+    securityFlags,
+    extractorTrace: {
+      agent: 'Extractor',
+      promptVersion: PROMPT_VERSIONS.Extractor,
+      mode: pipelineMode,
+      durationMs: Math.max(1, Date.now() - extractorStart),
+      summary: `Extracted language=${rawExtracted.language}, urgency=${rawExtracted.urgency}, location=${rawExtracted.location ?? 'null'}`,
+      warnings: extractorWarnings,
+    },
+  };
+}
 
+/**
+ * Runs the Prioritizer stage, downgrading flagged reports and computing priority score.
+ */
+function runPrioritizerStage(
+  audited: ExtractedIncidentFields,
+  securityFlags: SecurityFlags,
+): { priorityScore: number; prioritizerTrace: PipelineStageTrace } {
   const prioritizerStart = Date.now();
   const prioritizerWarnings: string[] = [];
+
   if (securityFlags.promptInjectionDetected || securityFlags.prankSuspected || securityFlags.spamSuspected) {
     audited.urgency = 'Low';
     prioritizerWarnings.push('Security/prank flag forced urgency to Low');
   }
-  const priorityScore = computePriorityScore(audited, securityFlags);
-  const prioritizerTrace: PipelineStageTrace = {
-    agent: 'Prioritizer',
-    promptVersion: PROMPT_VERSIONS.Prioritizer,
-    mode: 'deterministic',
-    durationMs: Math.max(1, Date.now() - prioritizerStart),
-    summary: `Assigned urgency=${audited.urgency}, priorityScore=${priorityScore}`,
-    warnings: prioritizerWarnings,
-  };
 
+  const priorityScore = computePriorityScore(audited, securityFlags);
+  return {
+    priorityScore,
+    prioritizerTrace: {
+      agent: 'Prioritizer',
+      promptVersion: PROMPT_VERSIONS.Prioritizer,
+      mode: 'deterministic',
+      durationMs: Math.max(1, Date.now() - prioritizerStart),
+      summary: `Assigned urgency=${audited.urgency}, priorityScore=${priorityScore}`,
+      warnings: prioritizerWarnings,
+    },
+  };
+}
+
+/**
+ * Collects human-verification reasons from security flags, extraction confidence, and audit results.
+ */
+function collectVerificationReasons(
+  securityFlags: SecurityFlags,
+  audited: ExtractedIncidentFields,
+  audit: AuditResult,
+): { needsVerification: boolean; verificationReasons: string[] } {
   const verificationReasons: string[] = [];
   if (securityFlags.promptInjectionDetected) verificationReasons.push('Prompt injection detected');
   if (securityFlags.prankSuspected) verificationReasons.push('Suspected prank report');
@@ -390,28 +482,43 @@ async function prepareTriagedDraft(
   if (audit.hallucinationDetected) {
     verificationReasons.push(`Auditor intercepted unsupported fields (${audit.hallucinatedFields.join(', ')})`);
   }
-  const needsVerification = verificationReasons.length > 0;
+  return {
+    needsVerification: verificationReasons.length > 0,
+    verificationReasons,
+  };
+}
 
+/**
+ * Runs the Planner stage to generate advisory resource suggestions and its trace.
+ */
+function runPlannerStage(
+  maskedText: string,
+  audited: ExtractedIncidentFields,
+  securityFlags: SecurityFlags,
+): { suggestions: ResourceSuggestion[]; plannerTrace: PipelineStageTrace } {
   const plannerStart = Date.now();
   const suggestions = buildResourceSuggestions(maskedText, audited, securityFlags);
-  const plannerTrace: PipelineStageTrace = {
-    agent: 'Planner',
-    promptVersion: PROMPT_VERSIONS.Planner,
-    mode: 'deterministic',
-    durationMs: Math.max(1, Date.now() - plannerStart),
-    summary: `Generated ${suggestions.length} advisory suggestion(s); operator approval required`,
-    warnings: [],
+  return {
+    suggestions,
+    plannerTrace: {
+      agent: 'Planner',
+      promptVersion: PROMPT_VERSIONS.Planner,
+      mode: 'deterministic',
+      durationMs: Math.max(1, Date.now() - plannerStart),
+      summary: `Generated ${suggestions.length} advisory suggestion(s); operator approval required`,
+      warnings: [],
+    },
   };
+}
 
-  const auditorTrace: PipelineStageTrace = {
-    agent: 'Auditor',
-    promptVersion: PROMPT_VERSIONS.Auditor,
-    mode: 'deterministic',
-    durationMs: auditorDuration,
-    summary: audit.auditNotes,
-    warnings: audit.correctionsApplied,
-  };
-
+/**
+ * Runs the Deduper stage to classify hazard category and record merge eligibility trace.
+ */
+function runDeduperStage(
+  maskedText: string,
+  audited: ExtractedIncidentFields,
+  canonicalKey: string | null,
+): { hazardCategory: string; deduperTrace: PipelineStageTrace } {
   const deduperStart = Date.now();
   const hazardCategory = classifyHazardCategory(maskedText, audited);
   const deduperWarnings: string[] = [];
@@ -419,19 +526,61 @@ async function prepareTriagedDraft(
     deduperWarnings.push('Merge skipped: verified location evidence required');
   }
 
-  const deduperTrace: PipelineStageTrace = {
-    agent: 'Deduper',
-    promptVersion: PROMPT_VERSIONS.Deduper,
-    mode: 'deterministic',
-    durationMs: Math.max(1, Date.now() - deduperStart),
-    summary:
-      audited.location && audited.locationVerified
-        ? `Checked cluster for ${canonicalKey} (${hazardCategory})`
-        : 'Merge skipped: verified location evidence required',
-    warnings: deduperWarnings,
+  return {
+    hazardCategory,
+    deduperTrace: {
+      agent: 'Deduper',
+      promptVersion: PROMPT_VERSIONS.Deduper,
+      mode: 'deterministic',
+      durationMs: Math.max(1, Date.now() - deduperStart),
+      summary:
+        audited.location && audited.locationVerified
+          ? `Checked cluster for ${canonicalKey} (${hazardCategory})`
+          : 'Merge skipped: verified location evidence required',
+      warnings: deduperWarnings,
+    },
   };
+}
 
-  const record: IncidentRecord = {
+/**
+ * Assembles the final IncidentRecord from all pipeline stage outputs.
+ */
+function buildIncidentRecord(params: {
+  reportId: string;
+  now: string;
+  maskedText: string;
+  piiMetadata: IncidentRecord['piiMetadata'];
+  securityFlags: SecurityFlags;
+  audited: ExtractedIncidentFields;
+  priorityScore: number;
+  needsVerification: boolean;
+  verificationReasons: string[];
+  canonicalKey: string | null;
+  hazardCategory: string;
+  suggestions: ResourceSuggestion[];
+  pipelineTrace: PipelineStageTrace[];
+  audit: AuditResult;
+  pipelineMode: 'gemini' | 'fallback';
+}): IncidentRecord {
+  const {
+    reportId,
+    now,
+    maskedText,
+    piiMetadata,
+    securityFlags,
+    audited,
+    priorityScore,
+    needsVerification,
+    verificationReasons,
+    canonicalKey,
+    hazardCategory,
+    suggestions,
+    pipelineTrace,
+    audit,
+    pipelineMode,
+  } = params;
+
+  return {
     id: reportId,
     createdAt: now,
     updatedAt: now,
@@ -458,16 +607,70 @@ async function prepareTriagedDraft(
       advisoryNotice: ADVISORY_NOTICE,
       suggestions,
     },
-    pipelineTrace: [
-      extractorTrace,
-      prioritizerTrace,
-      deduperTrace,
-      plannerTrace,
-      auditorTrace,
-    ],
+    pipelineTrace,
     audit,
     pipelineMode,
   };
+}
+
+/**
+ * Executes the full triage pipeline for a single citizen message without mutating the store.
+ */
+async function prepareTriagedDraft(
+  input: TriageMessageInput,
+  options: TriageOptions = {},
+): Promise<PreparedDraft> {
+  const now = input.timestamp || new Date().toISOString();
+  const reportId = input.id || `inc-${randomUUID().slice(0, 8)}`;
+
+  const { sanitizedText, securityFlags: initialSecurity } = sanitizeCitizenText(input.text);
+  const { maskedText, metadata: piiMetadata } = maskPII(sanitizedText);
+
+  const { rawExtracted, initialCanonicalKey, pipelineMode, securityFlags, extractorTrace } =
+    await runExtractorStage(maskedText, initialSecurity, options);
+
+  // Run Auditor grounding checks before Prioritizer/Deduper so fabricated fields never propagate.
+  const auditorStart = Date.now();
+  const { audited, canonicalKey, audit } = auditExtraction(
+    maskedText,
+    rawExtracted,
+    initialCanonicalKey,
+  );
+  const auditorTrace: PipelineStageTrace = {
+    agent: 'Auditor',
+    promptVersion: PROMPT_VERSIONS.Auditor,
+    mode: 'deterministic',
+    durationMs: Math.max(1, Date.now() - auditorStart),
+    summary: audit.auditNotes,
+    warnings: audit.correctionsApplied,
+  };
+
+  const { priorityScore, prioritizerTrace } = runPrioritizerStage(audited, securityFlags);
+  const { needsVerification, verificationReasons } = collectVerificationReasons(
+    securityFlags,
+    audited,
+    audit,
+  );
+  const { suggestions, plannerTrace } = runPlannerStage(maskedText, audited, securityFlags);
+  const { hazardCategory, deduperTrace } = runDeduperStage(maskedText, audited, canonicalKey);
+
+  const record = buildIncidentRecord({
+    reportId,
+    now,
+    maskedText,
+    piiMetadata,
+    securityFlags,
+    audited,
+    priorityScore,
+    needsVerification,
+    verificationReasons,
+    canonicalKey,
+    hazardCategory,
+    suggestions,
+    pipelineTrace: [extractorTrace, prioritizerTrace, deduperTrace, plannerTrace, auditorTrace],
+    audit,
+    pipelineMode,
+  });
 
   return { record, canonicalKey, hazardCategory };
 }

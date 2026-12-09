@@ -56,7 +56,7 @@ export interface SimulateStepResponse {
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
-  let payload: unknown = null;
+  let payload: unknown;
   try {
     payload = await res.json();
   } catch {

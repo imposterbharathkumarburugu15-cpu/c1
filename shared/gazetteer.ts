@@ -283,6 +283,7 @@ const SORTED_ALIASES: AliasEntry[] = GAZETTEER_PLACES.flatMap((place) =>
   place.aliases.map((alias) => ({
     alias: alias.toLowerCase(),
     place,
+    // eslint-disable-next-line no-control-regex
     isAscii: /^[\x00-\x7F]+$/.test(alias),
   })),
 ).sort((a, b) => b.alias.length - a.alias.length);

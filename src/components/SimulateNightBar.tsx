@@ -38,12 +38,6 @@ export function SimulateNightBar({
   // Strict in-flight lock so Play never overlaps API requests
   const inFlightRef = useRef(false);
 
-  useEffect(() => {
-    if (completed) {
-      setIsPlaying(false);
-    }
-  }, [completed]);
-
   const runSingleStep = useCallback(async () => {
     if (inFlightRef.current || completed) return;
     inFlightRef.current = true;

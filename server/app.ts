@@ -28,6 +28,7 @@ function resolveClientDistDir(): string | null {
 
 export function createApp(): express.Express {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(
     helmet({
@@ -42,7 +43,14 @@ export function createApp(): express.Express {
       },
     }),
   );
-  app.use(cors());
+  app.use(
+    cors({
+      origin: process.env.CORS_ORIGIN
+        ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim())
+        : true,
+      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+    }),
+  );
   app.use(express.json({ limit: '256kb' }));
 
   // Abuse protection: a general API limiter plus a stricter one for the expensive
