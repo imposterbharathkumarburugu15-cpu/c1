@@ -294,7 +294,7 @@ const WORD_NUMBERS: Readonly<Record<string, number>> = {
 };
 
 const NEGATED_INJURY_RE =
-  /\b(?:no\s+injur(?:y|ies)|without\s+injur(?:y|ies)|kono\s+chot\s+(?:lagenni|nei)|koi\s+ghayal\s+nahi)\b/i;
+  /\b(?:no|not|without|zero|neither|nor|kono|koi)\s+(?:\w+\s+){0,2}(?:injur(?:y|ies)|bleeding|blood|khoon|rokto|roktopat|fracture|broken|unconscious|fainted|behosh|burns?|hurt|wound|ghayal|ahoto|chot)\b|\b(?:kono\s+chot\s+(?:lagenni|nei)|koi\s+ghayal\s+nahi|rokto\s+nei)\b/i;
 
 const SEVERE_INJURY_TYPES = new Set([
   'bleeding',
@@ -306,7 +306,6 @@ const SEVERE_INJURY_TYPES = new Set([
 const INJURY_RULES: ReadonlyArray<{
   label: string;
   pattern: RegExp;
-  skipIfNegated?: boolean;
 }> = [
   {
     label: 'bleeding',
@@ -328,7 +327,6 @@ const INJURY_RULES: ReadonlyArray<{
     label: 'injured',
     pattern:
       /(?:injured|\binjury\b|\binjuries\b|\bhurt\b|\bwound\b|\bghayal\b|घायल|\bahoto\b|আহত|🤕|\bchot\b)/i,
-    skipIfNegated: true,
   },
 ];
 
@@ -564,12 +562,23 @@ export function extractPeopleCount(text: string): number | null {
   return null;
 }
 
+/** Checks if an injury match is negated within a short preceding window. */
+function isInjuryMatchNegated(text: string, matchIndex: number): boolean {
+  const windowStart = Math.max(0, matchIndex - 36);
+  const snippet = text.slice(windowStart, matchIndex + 24);
+  return NEGATED_INJURY_RE.test(snippet);
+}
+
 /** Extracts standardized injury categories from incident text while respecting negations. */
 export function extractInjuries(text: string): string[] | null {
-  const negated = NEGATED_INJURY_RE.test(text.toLowerCase());
-  const injuries = INJURY_RULES.filter(
-    (rule) => !(rule.skipIfNegated && negated) && rule.pattern.test(text),
-  ).map((rule) => rule.label);
+  const injuries: string[] = [];
+  for (const rule of INJURY_RULES) {
+    const match = rule.pattern.exec(text);
+    if (!match) continue;
+    if (!isInjuryMatchNegated(text, match.index)) {
+      injuries.push(rule.label);
+    }
+  }
 
   return injuries.length > 0 ? injuries : null;
 }

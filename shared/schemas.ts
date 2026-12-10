@@ -149,14 +149,14 @@ export type IncidentRecord = z.infer<typeof IncidentRecordSchema>;
 export const TriageMessageInputSchema = z.object({
   id: z.string().optional(),
   text: z.string().trim().min(1).max(2500),
-  timestamp: z.string().optional(),
+  timestamp: z.string().datetime({ offset: true }).optional(),
   source: z.enum(['manual', 'bulk', 'voice', 'simulate']).optional(),
 });
 export type TriageMessageInput = z.infer<typeof TriageMessageInputSchema>;
 
 const SingleTriageInputSchema = z.object({
   text: z.string().trim().min(1).max(2500),
-  timestamp: z.string().optional(),
+  timestamp: z.string().datetime({ offset: true }).optional(),
   source: z.enum(['manual', 'bulk', 'voice', 'simulate']).optional(),
 });
 

@@ -682,8 +682,15 @@ async function prepareTriagedDraft(
   input: TriageMessageInput,
   options: TriageOptions = {},
 ): Promise<PreparedDraft> {
-  const now = input.timestamp || new Date().toISOString();
-  const reportId = input.id || `inc-${randomUUID().slice(0, 8)}`;
+  const isTrustedSimulate = input.source === 'simulate';
+  const now =
+    isTrustedSimulate && input.timestamp
+      ? input.timestamp
+      : new Date().toISOString();
+  const reportId =
+    isTrustedSimulate && input.id
+      ? input.id
+      : `inc-${randomUUID().slice(0, 8)}`;
 
   const { sanitizedText, securityFlags: initialSecurity } = sanitizeCitizenText(
     input.text,

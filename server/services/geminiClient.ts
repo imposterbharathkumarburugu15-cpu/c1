@@ -76,7 +76,16 @@ export async function extractWithGemini(
       return { ok: false, reason: 'Gemini returned empty content', durationMs };
     }
 
-    const parsedJson: unknown = JSON.parse(stripJsonFences(rawText));
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(stripJsonFences(rawText));
+    } catch {
+      return {
+        ok: false,
+        reason: 'Gemini returned invalid JSON',
+        durationMs,
+      };
+    }
     const validated = LLMExtractionOutputSchema.safeParse(parsedJson);
     if (!validated.success) {
       return {

@@ -72,13 +72,12 @@ export function IncidentEditForm({
       parsedPeople !== null &&
       (Number.isNaN(parsedPeople) || parsedPeople < 1 || parsedPeople > 10000)
     ) {
-      nextErrors.people =
-        'People count must be a whole number between 1 and 10000.';
+      nextErrors.people = q.editPeopleError;
     }
 
     const trimmedReason = editReason.trim();
     if (!trimmedReason) {
-      nextErrors.reason = 'Reason cannot be empty.';
+      nextErrors.reason = q.editReasonError;
     }
 
     if (nextErrors.people || nextErrors.reason) {

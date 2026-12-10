@@ -59,11 +59,17 @@ function configureMiddleware(app: express.Express): void {
       },
     }),
   );
+  const allowedOrigins = process.env.CORS_ORIGIN
+    ? process.env.CORS_ORIGIN.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : process.env.NODE_ENV === 'production'
+      ? false
+      : ['http://localhost:5173', 'http://localhost:3001'];
+
   app.use(
     cors({
-      origin: process.env.CORS_ORIGIN
-        ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim())
-        : true,
+      origin: allowedOrigins,
       methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     }),
   );

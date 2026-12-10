@@ -340,4 +340,70 @@ describe('Adversarial boundary & regression probes', () => {
     expect(badId.status).toBe(404);
     expect(badBody.status).toBe(400);
   });
+
+  it('respects injury negation across bleeding/burns, blocks client ID overwrites, rejects invalid timestamps, and distinguishes invalid Gemini JSON', async () => {
+    const store = new IncidentStore();
+    const noBleed = await triageMessage(
+      {
+        text: 'Water near Gosaba camp, no bleeding and no burns reported.',
+        source: 'manual',
+      },
+      store,
+      { forceFallback: true },
+    );
+    expect(noBleed.extracted.injuries).toBeNull();
+
+    const app = createApp();
+    const first = await request(app)
+      .post('/api/triage')
+      .send({
+        messages: [
+          {
+            id: 'inc-attacker-1',
+            text: 'Critical flood at Gosaba, 6 people trapped, need boat!',
+            source: 'manual',
+          },
+        ],
+      });
+    const second = await request(app)
+      .post('/api/triage')
+      .send({
+        messages: [
+          {
+            id: 'inc-attacker-1',
+            text: 'Minor tree branch near Park Street, no injuries.',
+            source: 'manual',
+          },
+        ],
+      });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    const allIncidents = await request(app).get('/api/incidents');
+    expect(allIncidents.body.incidents).toHaveLength(2);
+
+    const badTimestamp = await request(app).post('/api/triage').send({
+      text: 'Flooding at Dum Dum',
+      timestamp: '1999-not-a-date',
+      source: 'manual',
+    });
+    expect(badTimestamp.status).toBe(400);
+
+    process.env.GEMINI_API_KEY = 'test-key-for-mock';
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: '{not valid json' }] } }],
+      }),
+    }) as unknown as typeof fetch;
+
+    const jsonErrRec = await triageMessage(
+      { text: 'Water rising at Howrah Station, send boat!', source: 'manual' },
+      store,
+    );
+    expect(jsonErrRec.pipelineMode).toBe('fallback');
+    expect(jsonErrRec.pipelineTrace[0].warnings.join(' ')).toContain(
+      'Gemini returned invalid JSON',
+    );
+  });
 });

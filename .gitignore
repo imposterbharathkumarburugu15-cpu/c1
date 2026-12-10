@@ -16,3 +16,4 @@ Thumbs.db
 # Local assistant tooling
 .agent/
 .repowise/
+public/plugins/

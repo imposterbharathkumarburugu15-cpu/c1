@@ -82,6 +82,8 @@ export interface UIStrings {
     editPeopleLabel: string;
     editUrgencyLabel: string;
     editReasonLabel: string;
+    editPeopleError: string;
+    editReasonError: string;
   };
   urgency: Record<UrgencyLevel, string>;
   verificationStatus: Record<VerificationStatus, string>;
@@ -234,6 +236,9 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
       editPeopleLabel: 'People Count',
       editUrgencyLabel: 'Urgency',
       editReasonLabel: 'Reason',
+      editPeopleError:
+        'People count must be a whole number between 1 and 10000.',
+      editReasonError: 'Reason cannot be empty.',
     },
     urgency: {
       Critical: 'Critical',
@@ -392,6 +397,8 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
       editPeopleLabel: 'लोगों की संख्या',
       editUrgencyLabel: 'गंभीरता',
       editReasonLabel: 'कारण',
+      editPeopleError: 'लोगों की संख्या 1 से 10000 के बीच पूर्ण संख्या होनी चाहिए।',
+      editReasonError: 'कारण खाली नहीं हो सकता।',
     },
     urgency: {
       Critical: 'अति गंभीर',
@@ -550,6 +557,8 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
       editPeopleLabel: 'মানুষের সংখ্যা',
       editUrgencyLabel: 'জরুরি মাত্রা',
       editReasonLabel: 'কারণ',
+      editPeopleError: 'মানুষের সংখ্যা ১ থেকে ১০০০০-এর মধ্যে পূর্ণ সংখ্যা হতে হবে।',
+      editReasonError: 'কারণ খালি রাখা যাবে না।',
     },
     urgency: {
       Critical: 'অতি জরুরি',

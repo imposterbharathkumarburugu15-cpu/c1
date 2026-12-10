@@ -32,6 +32,9 @@ export function buildExtractorPrompt(maskedSanitizedText: string): {
   };
 }
 
+/**
+ * @remarks Reference specification for the deterministic Prioritizer stage; not invoked at runtime.
+ */
 export function buildPrioritizerPrompt(extractedSummaryJson: string): string {
   return [
     `CrisisSense Prioritizer (${PROMPT_VERSIONS.Prioritizer}):`,
@@ -40,6 +43,9 @@ export function buildPrioritizerPrompt(extractedSummaryJson: string): string {
   ].join('\n');
 }
 
+/**
+ * @remarks Reference specification for the deterministic Deduper stage; not invoked at runtime.
+ */
 export function buildDeduperPrompt(candidateSummaryJson: string): string {
   return [
     `CrisisSense Deduper (${PROMPT_VERSIONS.Deduper}):`,
@@ -48,6 +54,9 @@ export function buildDeduperPrompt(candidateSummaryJson: string): string {
   ].join('\n');
 }
 
+/**
+ * @remarks Reference specification for the deterministic Planner stage; not invoked at runtime.
+ */
 export function buildPlannerPrompt(incidentSummaryJson: string): string {
   return [
     `CrisisSense Planner (${PROMPT_VERSIONS.Planner}):`,
@@ -56,6 +65,9 @@ export function buildPlannerPrompt(incidentSummaryJson: string): string {
   ].join('\n');
 }
 
+/**
+ * @remarks Reference specification for the deterministic Auditor stage; not invoked at runtime.
+ */
 export function buildAuditorPrompt(
   maskedSanitizedText: string,
   extractedJson: string,
