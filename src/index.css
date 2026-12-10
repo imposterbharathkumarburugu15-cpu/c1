@@ -248,6 +248,12 @@ body.drawer-open {
   color: #e2e8f0;
 }
 
+.mode-pill--mixed {
+  background-color: #3b2f0b;
+  border-color: #d97706;
+  color: #fef3c7;
+}
+
 .header-controls {
   display: flex;
   flex-wrap: wrap;
@@ -365,6 +371,64 @@ body.drawer-open {
   border-color: var(--border-on-dark);
   color: #cbd5e1;
   cursor: not-allowed;
+}
+
+/* Header API token entry (runtime bearer token, stored in localStorage only) */
+.api-token {
+  position: relative;
+  display: inline-flex;
+}
+
+.btn-header-icon {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-on-dark);
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-header-icon:hover {
+  color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+.btn-header-icon--set {
+  border-color: var(--accent-signal);
+  color: var(--accent-signal);
+}
+
+.api-token-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: 280px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background-color: var(--surface, #0f172a);
+  border: 1px solid var(--border-on-dark);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.api-token-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.api-token-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: #94a3b8;
 }
 
 /* Main Workspace Container */

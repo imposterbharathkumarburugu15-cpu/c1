@@ -105,6 +105,36 @@ const NON_NAME_STOPLIST = new Set([
   'house',
 ]);
 
+/**
+ * Masks self-introduced personal names ("my name is Rahul") while
+ * preserving stop-listed phrases such as "I am trapped". Calls onMask
+ * once per redaction so callers can track counts and PII types.
+ */
+function maskSelfIntroducedName(
+  text: string,
+  onMask: (type: PIIType) => void,
+): string {
+  return text.replace(
+    SELF_INTRO_RE,
+    (fullMatch, prefix: string, candidate: string) => {
+      const tokens = candidate.trim().split(/\s+/);
+      const first = tokens[0];
+      if (!first || NON_NAME_STOPLIST.has(first.toLowerCase())) {
+        return fullMatch;
+      }
+
+      const second = tokens[1];
+      if (second && NON_NAME_STOPLIST.has(second.toLowerCase())) {
+        onMask('personal_name');
+        return `${prefix} [REDACTED_NAME] ${second}`;
+      }
+
+      onMask('personal_name');
+      return `${prefix} [REDACTED_NAME]`;
+    },
+  );
+}
+
 export function maskPII(rawText: string): {
   maskedText: string;
   metadata: PIIMaskingMetadata;
@@ -129,28 +159,10 @@ export function maskPII(rawText: string): {
   replaceAndTrack(AADHAAR_RE, '[REDACTED_ID]', 'aadhaar_id');
   replaceAndTrack(PAN_RE, '[REDACTED_ID]', 'pan_id');
   replaceAndTrack(PHONE_RE, '[REDACTED_PHONE]', 'phone');
-
-  maskedText = maskedText.replace(
-    SELF_INTRO_RE,
-    (fullMatch, prefix: string, candidate: string) => {
-      const tokens = candidate.trim().split(/\s+/);
-      const first = tokens[0];
-      if (!first || NON_NAME_STOPLIST.has(first.toLowerCase())) {
-        return fullMatch;
-      }
-
-      const second = tokens[1];
-      if (second && NON_NAME_STOPLIST.has(second.toLowerCase())) {
-        redactedCount += 1;
-        types.add('personal_name');
-        return `${prefix} [REDACTED_NAME] ${second}`;
-      }
-
-      redactedCount += 1;
-      types.add('personal_name');
-      return `${prefix} [REDACTED_NAME]`;
-    },
-  );
+  maskedText = maskSelfIntroducedName(maskedText, (type) => {
+    redactedCount += 1;
+    types.add(type);
+  });
 
   return {
     maskedText,

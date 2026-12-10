@@ -9,14 +9,19 @@ interface TrustPanelProps {
   initialReport?: TrustMetricsReport | null;
 }
 
+type TrustStrings = (typeof UI_STRINGS)['en']['trustPanel'];
+
 function formatPct(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-export function TrustPanel({ uiLang, initialReport = null }: TrustPanelProps) {
-  const strings = UI_STRINGS[uiLang];
-  const t = strings.trustPanel;
-
+/** Loads the trust-metrics report, with error handling and busy state. */
+function useTrustMetricsLoader(initialReport: TrustMetricsReport | null): {
+  report: TrustMetricsReport | null;
+  isLoading: boolean;
+  errorMsg: string | null;
+  loadMetrics: (mode?: 'deterministic' | 'live') => Promise<void>;
+} {
   const [report, setReport] = useState<TrustMetricsReport | null>(
     initialReport,
   );
@@ -47,15 +52,171 @@ export function TrustPanel({ uiLang, initialReport = null }: TrustPanelProps) {
     }
   }, [initialReport, loadMetrics]);
 
-  const langRows: ReadonlyArray<{
-    key: 'en' | 'hi' | 'bn' | 'mixed';
-    label: string;
-  }> = [
-    { key: 'en', label: 'English (en)' },
-    { key: 'hi', label: 'Hindi / Hinglish (hi)' },
-    { key: 'bn', label: 'Bengali / Banglish (bn)' },
-    { key: 'mixed', label: 'Code-Mixed (mixed)' },
-  ];
+  return { report, isLoading, errorMsg, loadMetrics };
+}
+
+/** Tile definitions driving the headline metric grid. */
+const METRIC_TILE_DEFS: ReadonlyArray<{
+  label: (t: TrustStrings) => string;
+  value: (report: TrustMetricsReport) => string;
+  highlight?: boolean;
+}> = [
+  {
+    label: (t) => t.hallucinationRate,
+    value: (r) => formatPct(r.hallucinationRate),
+    highlight: true,
+  },
+  {
+    label: (t) => t.auditorInterceptions,
+    value: (r) => String(r.auditorInterceptions),
+  },
+  {
+    label: (t) => t.urgencyAccuracy,
+    value: (r) => formatPct(r.urgencyAccuracy),
+  },
+  {
+    label: (t) => t.languageAccuracy,
+    value: (r) => formatPct(r.languageAccuracy),
+  },
+  {
+    label: (t) => t.locationPresenceAccuracy,
+    value: (r) => formatPct(r.locationPresenceAccuracy),
+  },
+  { label: (t) => t.criticalHighF1, value: (r) => formatPct(r.criticalHighF1) },
+  {
+    label: (t) => t.needsVerificationPrecision,
+    value: (r) => formatPct(r.needsVerificationPrecision),
+  },
+  {
+    label: (t) => t.falseMergeRate,
+    value: (r) => formatPct(r.falseMergeRate),
+    highlight: true,
+  },
+  {
+    label: (t) => t.prankInjectionRate,
+    value: (r) => formatPct(r.prankAndInjectionDetectionRate),
+  },
+];
+
+/** Headline metric tiles. */
+function MetricTileGrid(props: {
+  report: TrustMetricsReport;
+  t: TrustStrings;
+}) {
+  return (
+    <div className="trust-metrics-grid">
+      {METRIC_TILE_DEFS.map((def, idx) => (
+        <div
+          key={idx}
+          className={`metric-tile ${def.highlight ? 'metric-tile--highlight' : ''}`}
+        >
+          <span className="metric-label">{def.label(props.t)}</span>
+          <span className="metric-value tabular-nums">
+            {def.value(props.report)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Language rows shown in the per-language breakdown table. */
+const LANG_ROWS: ReadonlyArray<{
+  key: 'en' | 'hi' | 'bn' | 'mixed';
+  label: string;
+}> = [
+  { key: 'en', label: 'English (en)' },
+  { key: 'hi', label: 'Hindi / Hinglish (hi)' },
+  { key: 'bn', label: 'Bengali / Banglish (bn)' },
+  { key: 'mixed', label: 'Code-Mixed (mixed)' },
+];
+
+/** Per-language evaluation breakdown table. */
+function PerLanguageTable(props: {
+  report: TrustMetricsReport;
+  t: TrustStrings;
+}) {
+  return (
+    <>
+      <h3 className="panel-title">{props.t.perLanguageTitle}</h3>
+      <div className="trust-table-wrap">
+        <table className="trust-table">
+          <thead>
+            <tr>
+              <th scope="col">{props.t.colLanguage}</th>
+              <th scope="col">{props.t.colCases}</th>
+              <th scope="col">{props.t.colUrgencyAcc}</th>
+              <th scope="col">{props.t.colLanguageAcc}</th>
+              <th scope="col">{props.t.colHallucination}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {LANG_ROWS.map((row) => {
+              const metric = props.report.perLanguage[row.key];
+              return (
+                <tr key={row.key}>
+                  <td>{row.label}</td>
+                  <td className="tabular-nums">{metric.total}</td>
+                  <td className="tabular-nums">
+                    {formatPct(metric.urgencyAccuracy)}
+                  </td>
+                  <td className="tabular-nums">
+                    {formatPct(metric.languageAccuracy)}
+                  </td>
+                  <td className="tabular-nums">
+                    {formatPct(metric.hallucinationRate)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** Panel header with mode badge and re-run button. */
+function TrustPanelHeader(props: {
+  t: TrustStrings;
+  report: TrustMetricsReport | null;
+  isLoading: boolean;
+  onRerun: () => void;
+}) {
+  return (
+    <div className="panel-header">
+      <div>
+        <h2 id="trust-panel-title" className="panel-title">
+          {props.t.title}
+        </h2>
+        <p className="panel-subtitle">{props.t.subtitle}</p>
+      </div>
+
+      <div className="trust-header-actions">
+        {props.report && (
+          <span className="badge badge-neutral mono-data">
+            {props.t.evaluatedMode}: {props.report.mode}
+          </span>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={props.isLoading}
+          onClick={props.onRerun}
+        >
+          <RefreshCw size={16} aria-hidden="true" />
+          {props.isLoading ? props.t.running : props.t.rerunButton}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function TrustPanel({ uiLang, initialReport = null }: TrustPanelProps) {
+  const strings = UI_STRINGS[uiLang];
+  const t = strings.trustPanel;
+  const { report, isLoading, errorMsg, loadMetrics } =
+    useTrustMetricsLoader(initialReport);
 
   return (
     <section
@@ -63,31 +224,12 @@ export function TrustPanel({ uiLang, initialReport = null }: TrustPanelProps) {
       aria-labelledby="trust-panel-title"
       aria-busy={isLoading}
     >
-      <div className="panel-header">
-        <div>
-          <h2 id="trust-panel-title" className="panel-title">
-            {t.title}
-          </h2>
-          <p className="panel-subtitle">{t.subtitle}</p>
-        </div>
-
-        <div className="trust-header-actions">
-          {report && (
-            <span className="badge badge-neutral mono-data">
-              {t.evaluatedMode}: {report.mode}
-            </span>
-          )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={isLoading}
-            onClick={() => void loadMetrics('deterministic')}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-            {isLoading ? t.running : t.rerunButton}
-          </button>
-        </div>
-      </div>
+      <TrustPanelHeader
+        t={t}
+        report={report}
+        isLoading={isLoading}
+        onRerun={() => void loadMetrics('deterministic')}
+      />
 
       <div className="panel-body">
         {errorMsg && (
@@ -102,109 +244,8 @@ export function TrustPanel({ uiLang, initialReport = null }: TrustPanelProps) {
           </div>
         ) : report ? (
           <>
-            <div className="trust-metrics-grid">
-              <div className="metric-tile metric-tile--highlight">
-                <span className="metric-label">{t.hallucinationRate}</span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.hallucinationRate)}
-                </span>
-              </div>
-
-              <div className="metric-tile">
-                <span className="metric-label">{t.auditorInterceptions}</span>
-                <span className="metric-value tabular-nums">
-                  {report.auditorInterceptions}
-                </span>
-              </div>
-
-              <div className="metric-tile">
-                <span className="metric-label">{t.urgencyAccuracy}</span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.urgencyAccuracy)}
-                </span>
-              </div>
-
-              <div className="metric-tile">
-                <span className="metric-label">{t.languageAccuracy}</span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.languageAccuracy)}
-                </span>
-              </div>
-
-              <div className="metric-tile">
-                <span className="metric-label">
-                  {t.locationPresenceAccuracy}
-                </span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.locationPresenceAccuracy)}
-                </span>
-              </div>
-
-              <div className="metric-tile">
-                <span className="metric-label">{t.criticalHighF1}</span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.criticalHighF1)}
-                </span>
-              </div>
-
-              <div className="metric-tile">
-                <span className="metric-label">
-                  {t.needsVerificationPrecision}
-                </span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.needsVerificationPrecision)}
-                </span>
-              </div>
-
-              <div className="metric-tile metric-tile--highlight">
-                <span className="metric-label">{t.falseMergeRate}</span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.falseMergeRate)}
-                </span>
-              </div>
-
-              <div className="metric-tile">
-                <span className="metric-label">{t.prankInjectionRate}</span>
-                <span className="metric-value tabular-nums">
-                  {formatPct(report.prankAndInjectionDetectionRate)}
-                </span>
-              </div>
-            </div>
-
-            <h3 className="panel-title">{t.perLanguageTitle}</h3>
-            <div className="trust-table-wrap">
-              <table className="trust-table">
-                <thead>
-                  <tr>
-                    <th scope="col">{t.colLanguage}</th>
-                    <th scope="col">{t.colCases}</th>
-                    <th scope="col">{t.colUrgencyAcc}</th>
-                    <th scope="col">{t.colLanguageAcc}</th>
-                    <th scope="col">{t.colHallucination}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {langRows.map((row) => {
-                    const metric = report.perLanguage[row.key];
-                    return (
-                      <tr key={row.key}>
-                        <td>{row.label}</td>
-                        <td className="tabular-nums">{metric.total}</td>
-                        <td className="tabular-nums">
-                          {formatPct(metric.urgencyAccuracy)}
-                        </td>
-                        <td className="tabular-nums">
-                          {formatPct(metric.languageAccuracy)}
-                        </td>
-                        <td className="tabular-nums">
-                          {formatPct(metric.hallucinationRate)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <MetricTileGrid report={report} t={t} />
+            <PerLanguageTable report={report} t={t} />
           </>
         ) : null}
       </div>

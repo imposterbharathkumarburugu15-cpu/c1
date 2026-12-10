@@ -30,6 +30,15 @@ export { computePriorityScore } from './incidentStore.js';
 
 export interface TriageOptions {
   forceFallback?: boolean;
+  /**
+   * Internal-only: allows the night-shift simulator to keep stable event
+   * IDs and scripted timestamps. Never set this from HTTP request handlers
+   * that pass client-controlled payloads — with this flag unset, any
+   * client-supplied `id` or `timestamp` is ignored and the server always
+   * generates fresh values, so a public caller cannot overwrite or replay
+   * an existing incident record by echoing a known ID.
+   */
+  trustedSimulateIdentity?: boolean;
 }
 
 const BATCH_CONCURRENCY = 4;
@@ -417,6 +426,71 @@ function mapGeminiExtraction(
   };
 }
 
+type GeminiAttempt =
+  | {
+      ok: true;
+      rawExtracted: ExtractedIncidentFields;
+      initialCanonicalKey: string | null;
+      securityFlags: SecurityFlags;
+    }
+  | { ok: false; reason: string };
+
+/**
+ * Attempts a Gemini extraction; returns the failure reason so the caller
+ * records an honest fallback warning in the trace.
+ */
+async function attemptGeminiExtraction(
+  maskedText: string,
+  securityFlags: SecurityFlags,
+): Promise<GeminiAttempt> {
+  const geminiRes = await extractWithGemini(maskedText);
+  if (!geminiRes.ok) {
+    return { ok: false, reason: geminiRes.reason };
+  }
+  const mapped = mapGeminiExtraction(geminiRes.data, securityFlags);
+  return {
+    ok: true,
+    rawExtracted: mapped.rawExtracted,
+    initialCanonicalKey: mapped.initialCanonicalKey,
+    securityFlags: mapped.securityFlags,
+  };
+}
+
+/** Runs the deterministic fallback extractor and adapts its result shape. */
+function runFallbackExtraction(
+  maskedText: string,
+  securityFlags: SecurityFlags,
+): {
+  rawExtracted: ExtractedIncidentFields;
+  initialCanonicalKey: string | null;
+  securityFlags: SecurityFlags;
+} {
+  const fb = extractWithFallback(maskedText, securityFlags);
+  return {
+    rawExtracted: fb.extracted,
+    initialCanonicalKey: fb.canonicalKey,
+    securityFlags,
+  };
+}
+
+/** Builds the extractor trace row with the honest pipeline mode and warnings. */
+function buildExtractorTrace(
+  pipelineMode: 'gemini' | 'fallback',
+  rawExtracted: ExtractedIncidentFields,
+  warnings: string[],
+  startedAt: number,
+): PipelineStageTrace {
+  return {
+    agent: 'Extractor',
+    step: 1,
+    promptVersion: PROMPT_VERSIONS.Extractor,
+    mode: pipelineMode,
+    durationMs: Math.max(1, Date.now() - startedAt),
+    summary: `Extracted language=${rawExtracted.language}, urgency=${rawExtracted.urgency}, location=${rawExtracted.location ?? 'null'}`,
+    warnings,
+  };
+}
+
 /**
  * Runs the Extractor stage using Gemini when configured and safe, or deterministic fallback otherwise.
  */
@@ -433,49 +507,40 @@ async function runExtractorStage(
 }> {
   const extractorStart = Date.now();
   let pipelineMode: 'gemini' | 'fallback' = 'fallback';
-  let securityFlags: SecurityFlags = { ...initialSecurity };
   const extractorWarnings: string[] = [];
-  let rawExtracted: ExtractedIncidentFields;
-  let initialCanonicalKey: string | null;
+  let extraction: {
+    rawExtracted: ExtractedIncidentFields;
+    initialCanonicalKey: string | null;
+    securityFlags: SecurityFlags;
+  };
 
-  if (securityFlags.promptInjectionDetected) {
+  if (initialSecurity.promptInjectionDetected) {
     extractorWarnings.push('Prompt injection detected — Gemini bypassed');
-    const fb = extractWithFallback(maskedText, securityFlags);
-    rawExtracted = fb.extracted;
-    initialCanonicalKey = fb.canonicalKey;
+    extraction = runFallbackExtraction(maskedText, initialSecurity);
   } else if (!options.forceFallback && isGeminiConfigured()) {
-    const geminiRes = await extractWithGemini(maskedText);
-    if (geminiRes.ok) {
+    const gemini = await attemptGeminiExtraction(maskedText, initialSecurity);
+    if (gemini.ok) {
       pipelineMode = 'gemini';
-      const mapped = mapGeminiExtraction(geminiRes.data, securityFlags);
-      rawExtracted = mapped.rawExtracted;
-      initialCanonicalKey = mapped.initialCanonicalKey;
-      securityFlags = mapped.securityFlags;
+      extraction = gemini;
     } else {
-      extractorWarnings.push(`Gemini fallback activated: ${geminiRes.reason}`);
-      const fb = extractWithFallback(maskedText, securityFlags);
-      rawExtracted = fb.extracted;
-      initialCanonicalKey = fb.canonicalKey;
+      extractorWarnings.push(`Gemini fallback activated: ${gemini.reason}`);
+      extraction = runFallbackExtraction(maskedText, initialSecurity);
     }
   } else {
-    const fb = extractWithFallback(maskedText, securityFlags);
-    rawExtracted = fb.extracted;
-    initialCanonicalKey = fb.canonicalKey;
+    extraction = runFallbackExtraction(maskedText, initialSecurity);
   }
 
   return {
-    rawExtracted,
-    initialCanonicalKey,
+    rawExtracted: extraction.rawExtracted,
+    initialCanonicalKey: extraction.initialCanonicalKey,
     pipelineMode,
-    securityFlags,
-    extractorTrace: {
-      agent: 'Extractor',
-      promptVersion: PROMPT_VERSIONS.Extractor,
-      mode: pipelineMode,
-      durationMs: Math.max(1, Date.now() - extractorStart),
-      summary: `Extracted language=${rawExtracted.language}, urgency=${rawExtracted.urgency}, location=${rawExtracted.location ?? 'null'}`,
-      warnings: extractorWarnings,
-    },
+    securityFlags: extraction.securityFlags,
+    extractorTrace: buildExtractorTrace(
+      pipelineMode,
+      extraction.rawExtracted,
+      extractorWarnings,
+      extractorStart,
+    ),
   };
 }
 
@@ -503,6 +568,7 @@ function runPrioritizerStage(
     priorityScore,
     prioritizerTrace: {
       agent: 'Prioritizer',
+      step: 3,
       promptVersion: PROMPT_VERSIONS.Prioritizer,
       mode: 'deterministic',
       durationMs: Math.max(1, Date.now() - prioritizerStart),
@@ -562,6 +628,7 @@ function runPlannerStage(
     suggestions,
     plannerTrace: {
       agent: 'Planner',
+      step: 4,
       promptVersion: PROMPT_VERSIONS.Planner,
       mode: 'deterministic',
       durationMs: Math.max(1, Date.now() - plannerStart),
@@ -590,6 +657,7 @@ function runDeduperStage(
     hazardCategory,
     deduperTrace: {
       agent: 'Deduper',
+      step: 5,
       promptVersion: PROMPT_VERSIONS.Deduper,
       mode: 'deterministic',
       durationMs: Math.max(1, Date.now() - deduperStart),
@@ -602,10 +670,8 @@ function runDeduperStage(
   };
 }
 
-/**
- * Assembles the final IncidentRecord from all pipeline stage outputs.
- */
-function buildIncidentRecord(params: {
+/** Parameters for assembling the final IncidentRecord from stage outputs. */
+interface IncidentRecordParams {
   reportId: string;
   now: string;
   maskedText: string;
@@ -621,57 +687,206 @@ function buildIncidentRecord(params: {
   pipelineTrace: PipelineStageTrace[];
   audit: AuditResult;
   pipelineMode: 'gemini' | 'fallback';
-}): IncidentRecord {
-  const {
-    reportId,
-    now,
-    maskedText,
-    piiMetadata,
-    securityFlags,
-    audited,
-    priorityScore,
-    needsVerification,
-    verificationReasons,
-    canonicalKey,
-    hazardCategory,
-    suggestions,
-    pipelineTrace,
-    audit,
-    pipelineMode,
-  } = params;
+}
 
+/** Builds the cluster ID, falling back to a per-report cluster for unverified locations. */
+function buildClusterId(
+  canonicalKey: string | null,
+  hazardCategory: string,
+  reportId: string,
+): string {
+  return canonicalKey
+    ? `cluster-${canonicalKey}-${hazardCategory}`
+    : `cluster-${reportId}`;
+}
+
+/** Wraps advisory suggestions with the mandatory operator-approval notice. */
+function buildSuggestedPlan(
+  suggestions: ResourceSuggestion[],
+): IncidentRecord['suggestedPlan'] {
+  return { advisoryNotice: ADVISORY_NOTICE, suggestions };
+}
+
+/**
+ * Assembles the final IncidentRecord from all pipeline stage outputs.
+ */
+function buildIncidentRecord(params: IncidentRecordParams): IncidentRecord {
   return {
-    id: reportId,
-    createdAt: now,
-    updatedAt: now,
-    maskedText,
-    piiMetadata,
-    securityFlags,
-    extracted: audited,
-    priorityScore,
-    needsVerification,
-    verificationReasons,
+    id: params.reportId,
+    createdAt: params.now,
+    updatedAt: params.now,
+    maskedText: params.maskedText,
+    piiMetadata: params.piiMetadata,
+    securityFlags: params.securityFlags,
+    extracted: params.audited,
+    priorityScore: params.priorityScore,
+    needsVerification: params.needsVerification,
+    verificationReasons: params.verificationReasons,
     verificationStatus: 'pending',
     operatorNotes: null,
-    clusterId: canonicalKey
-      ? `cluster-${canonicalKey}-${hazardCategory}`
-      : `cluster-${reportId}`,
+    clusterId: buildClusterId(
+      params.canonicalKey,
+      params.hazardCategory,
+      params.reportId,
+    ),
     mergedCount: 1,
     mergedSources: [
       {
-        reportId,
-        maskedText,
-        receivedAt: now,
-        language: audited.language,
+        reportId: params.reportId,
+        maskedText: params.maskedText,
+        receivedAt: params.now,
+        language: params.audited.language,
       },
     ],
-    suggestedPlan: {
-      advisoryNotice: ADVISORY_NOTICE,
-      suggestions,
-    },
-    pipelineTrace,
-    audit,
+    suggestedPlan: buildSuggestedPlan(params.suggestions),
+    pipelineTrace: params.pipelineTrace,
+    audit: params.audit,
+    pipelineMode: params.pipelineMode,
+  };
+}
+
+/**
+ * Resolves the record identity, honoring scripted IDs and timestamps only
+ * for the trusted server-side simulator.
+ */
+function resolveReportIdentity(
+  input: TriageMessageInput,
+  options: TriageOptions,
+): { reportId: string; now: string } {
+  const isTrustedSimulate =
+    options.trustedSimulateIdentity === true && input.source === 'simulate';
+  const now =
+    isTrustedSimulate && input.timestamp
+      ? input.timestamp
+      : new Date().toISOString();
+  const reportId =
+    isTrustedSimulate && input.id
+      ? input.id
+      : `inc-${randomUUID().slice(0, 8)}`;
+  return { reportId, now };
+}
+
+/**
+ * Runs the Auditor stage immediately after extraction so fabricated fields
+ * never reach Prioritizer, Planner, or Deduper.
+ */
+function runAuditorStage(
+  maskedText: string,
+  rawExtracted: ExtractedIncidentFields,
+  initialCanonicalKey: string | null,
+): {
+  audited: ExtractedIncidentFields;
+  canonicalKey: string | null;
+  audit: AuditResult;
+  auditorTrace: PipelineStageTrace;
+} {
+  const auditorStart = Date.now();
+  const { audited, canonicalKey, audit } = auditExtraction(
+    maskedText,
+    rawExtracted,
+    initialCanonicalKey,
+  );
+  const auditorTrace: PipelineStageTrace = {
+    agent: 'Auditor',
+    step: 2,
+    promptVersion: PROMPT_VERSIONS.Auditor,
+    mode: 'deterministic',
+    durationMs: Math.max(1, Date.now() - auditorStart),
+    summary: audit.auditNotes,
+    warnings: audit.correctionsApplied,
+  };
+  return { audited, canonicalKey, audit, auditorTrace };
+}
+
+/** Result bundle of the deterministic downstream stages. */
+interface DownstreamStages {
+  priorityScore: number;
+  needsVerification: boolean;
+  verificationReasons: string[];
+  suggestions: ResourceSuggestion[];
+  hazardCategory: string;
+  prioritizerTrace: PipelineStageTrace;
+  plannerTrace: PipelineStageTrace;
+  deduperTrace: PipelineStageTrace;
+}
+
+/** Runs Prioritizer, verification classification, Planner, and Deduper. */
+function runDownstreamStages(params: {
+  maskedText: string;
+  audited: ExtractedIncidentFields;
+  securityFlags: SecurityFlags;
+  canonicalKey: string | null;
+  audit: AuditResult;
+}): DownstreamStages {
+  const { priorityScore, prioritizerTrace } = runPrioritizerStage(
+    params.audited,
+    params.securityFlags,
+  );
+  const { needsVerification, verificationReasons } = collectVerificationReasons(
+    params.securityFlags,
+    params.audited,
+    params.audit,
+  );
+  const { suggestions, plannerTrace } = runPlannerStage(
+    params.maskedText,
+    params.audited,
+    params.securityFlags,
+  );
+  const { hazardCategory, deduperTrace } = runDeduperStage(
+    params.maskedText,
+    params.audited,
+    params.canonicalKey,
+  );
+  return {
+    priorityScore,
+    needsVerification,
+    verificationReasons,
+    suggestions,
+    hazardCategory,
+    prioritizerTrace,
+    plannerTrace,
+    deduperTrace,
+  };
+}
+
+/**
+ * Runs the extractor and auditor stages together, returning everything
+ * the deterministic downstream stages and record assembly need.
+ */
+async function runExtractionAndAudit(
+  maskedText: string,
+  initialSecurity: SecurityFlags,
+  options: TriageOptions,
+): Promise<{
+  pipelineMode: 'gemini' | 'fallback';
+  securityFlags: SecurityFlags;
+  audited: ExtractedIncidentFields;
+  canonicalKey: string | null;
+  audit: AuditResult;
+  extractorTrace: PipelineStageTrace;
+  auditorTrace: PipelineStageTrace;
+}> {
+  const {
+    rawExtracted,
+    initialCanonicalKey,
     pipelineMode,
+    securityFlags,
+    extractorTrace,
+  } = await runExtractorStage(maskedText, initialSecurity, options);
+
+  const { audited, canonicalKey, audit, auditorTrace } = runAuditorStage(
+    maskedText,
+    rawExtracted,
+    initialCanonicalKey,
+  );
+  return {
+    pipelineMode,
+    securityFlags,
+    audited,
+    canonicalKey,
+    audit,
+    extractorTrace,
+    auditorTrace,
   };
 }
 
@@ -682,90 +897,54 @@ async function prepareTriagedDraft(
   input: TriageMessageInput,
   options: TriageOptions = {},
 ): Promise<PreparedDraft> {
-  const isTrustedSimulate = input.source === 'simulate';
-  const now =
-    isTrustedSimulate && input.timestamp
-      ? input.timestamp
-      : new Date().toISOString();
-  const reportId =
-    isTrustedSimulate && input.id
-      ? input.id
-      : `inc-${randomUUID().slice(0, 8)}`;
-
+  const { reportId, now } = resolveReportIdentity(input, options);
   const { sanitizedText, securityFlags: initialSecurity } = sanitizeCitizenText(
     input.text,
   );
   const { maskedText, metadata: piiMetadata } = maskPII(sanitizedText);
 
-  const {
-    rawExtracted,
-    initialCanonicalKey,
-    pipelineMode,
-    securityFlags,
-    extractorTrace,
-  } = await runExtractorStage(maskedText, initialSecurity, options);
-
-  // Run Auditor grounding checks before Prioritizer/Deduper so fabricated fields never propagate.
-  const auditorStart = Date.now();
-  const { audited, canonicalKey, audit } = auditExtraction(
+  const stages = await runExtractionAndAudit(
     maskedText,
-    rawExtracted,
-    initialCanonicalKey,
+    initialSecurity,
+    options,
   );
-  const auditorTrace: PipelineStageTrace = {
-    agent: 'Auditor',
-    promptVersion: PROMPT_VERSIONS.Auditor,
-    mode: 'deterministic',
-    durationMs: Math.max(1, Date.now() - auditorStart),
-    summary: audit.auditNotes,
-    warnings: audit.correctionsApplied,
-  };
-
-  const { priorityScore, prioritizerTrace } = runPrioritizerStage(
-    audited,
-    securityFlags,
-  );
-  const { needsVerification, verificationReasons } = collectVerificationReasons(
-    securityFlags,
-    audited,
-    audit,
-  );
-  const { suggestions, plannerTrace } = runPlannerStage(
+  const downstream = runDownstreamStages({
     maskedText,
-    audited,
-    securityFlags,
-  );
-  const { hazardCategory, deduperTrace } = runDeduperStage(
-    maskedText,
-    audited,
-    canonicalKey,
-  );
+    audited: stages.audited,
+    securityFlags: stages.securityFlags,
+    canonicalKey: stages.canonicalKey,
+    audit: stages.audit,
+  });
 
   const record = buildIncidentRecord({
     reportId,
     now,
     maskedText,
     piiMetadata,
-    securityFlags,
-    audited,
-    priorityScore,
-    needsVerification,
-    verificationReasons,
-    canonicalKey,
-    hazardCategory,
-    suggestions,
+    securityFlags: stages.securityFlags,
+    audited: stages.audited,
+    priorityScore: downstream.priorityScore,
+    needsVerification: downstream.needsVerification,
+    verificationReasons: downstream.verificationReasons,
+    canonicalKey: stages.canonicalKey,
+    hazardCategory: downstream.hazardCategory,
+    suggestions: downstream.suggestions,
     pipelineTrace: [
-      extractorTrace,
-      prioritizerTrace,
-      deduperTrace,
-      plannerTrace,
-      auditorTrace,
+      stages.extractorTrace,
+      downstream.prioritizerTrace,
+      downstream.deduperTrace,
+      downstream.plannerTrace,
+      stages.auditorTrace,
     ],
-    audit,
-    pipelineMode,
+    audit: stages.audit,
+    pipelineMode: stages.pipelineMode,
   });
 
-  return { record, canonicalKey, hazardCategory };
+  return {
+    record,
+    canonicalKey: stages.canonicalKey,
+    hazardCategory: downstream.hazardCategory,
+  };
 }
 
 async function runWithConcurrency<T, R>(

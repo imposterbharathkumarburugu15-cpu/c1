@@ -14,10 +14,20 @@ export interface UIStrings {
   header: {
     modeGemini: string;
     modeFallback: string;
+    modeMixed: string;
     languageLabel: string;
     tabCommandDesk: string;
     tabTrustPanel: string;
     clearQueue: string;
+  };
+  apiToken: {
+    buttonLabel: string;
+    inputLabel: string;
+    placeholder: string;
+    save: string;
+    clear: string;
+    savedHint: string;
+    hint: string;
   };
   ingestion: {
     heading: string;
@@ -164,10 +174,20 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
     header: {
       modeGemini: 'Gemini + Guarded Pipeline',
       modeFallback: 'Deterministic Fallback Active',
+      modeMixed: 'Mixed Pipeline (Gemini + Fallback)',
       languageLabel: 'UI Language',
       tabCommandDesk: 'Command Desk',
       tabTrustPanel: 'Trust & Eval Metrics',
       clearQueue: 'Clear Queue',
+    },
+    apiToken: {
+      buttonLabel: 'API access token',
+      inputLabel: 'Bearer token for authenticated API endpoints',
+      placeholder: 'Paste API_BEARER_TOKEN',
+      save: 'Save token',
+      clear: 'Remove',
+      savedHint: 'Token stored in this browser only.',
+      hint: 'Needed when the server runs with API_BEARER_TOKEN; stored in this browser only, never in the app bundle.',
     },
     ingestion: {
       heading: 'Citizen Message Intake',
@@ -327,10 +347,20 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
     header: {
       modeGemini: 'Gemini + सुरक्षित पाइपलाइन',
       modeFallback: 'नियतात्मक फ़ॉलबैक सक्रिय',
+      modeMixed: 'मिश्रित पाइपलाइन (Gemini + फ़ॉलबैक)',
       languageLabel: 'भाषा',
       tabCommandDesk: 'कमांड डेस्क',
       tabTrustPanel: 'विश्वसनीयता व मूल्यांकन',
       clearQueue: 'कतार साफ़ करें',
+    },
+    apiToken: {
+      buttonLabel: 'API एक्सेस टोकन',
+      inputLabel: 'प्रमाणित API एंडपॉइंट के लिए बेयरर टोकन',
+      placeholder: 'API_BEARER_TOKEN यहाँ पेस्ट करें',
+      save: 'टोकन सहेजें',
+      clear: 'हटाएँ',
+      savedHint: 'टोकन केवल इसी ब्राउज़र में सुरक्षित है।',
+      hint: 'सर्वर API_BEARER_TOKEN के साथ चल रहा हो तो आवश्यक; केवल इसी ब्राउज़र में सुरक्षित रहता है, ऐप बंडल में कभी नहीं।',
     },
     ingestion: {
       heading: 'नागरिक संदेश इनटेक',
@@ -486,10 +516,20 @@ export const UI_STRINGS: Record<UILanguage, UIStrings> = {
     header: {
       modeGemini: 'Gemini + সুরক্ষিত পাইপলাইন',
       modeFallback: 'ডিটারমিনিস্টিক ফলব্যাক সক্রিয়',
+      modeMixed: 'মিশ্র পাইপলাইন (Gemini + ফলব্যাক)',
       languageLabel: 'ভাষা',
       tabCommandDesk: 'কমান্ড ডেস্ক',
       tabTrustPanel: 'ট্রাস্ট ও মূল্যায়ন',
       clearQueue: 'কিউ পরিষ্কার করুন',
+    },
+    apiToken: {
+      buttonLabel: 'API অ্যাক্সেস টোকেন',
+      inputLabel: 'প্রমাণিত API এন্ডপয়েন্টের জন্য বিয়ারার টোকেন',
+      placeholder: 'API_BEARER_TOKEN এখানে পেস্ট করুন',
+      save: 'টোকেন সংরক্ষণ',
+      clear: 'সরান',
+      savedHint: 'টোকেন শুধুমাত্র এই ব্রাউজারে সংরক্ষিত।',
+      hint: 'সার্ভার API_BEARER_TOKEN সহ চললে প্রয়োজন; শুধুমাত্র এই ব্রাউজারে সংরক্ষিত হয়, অ্যাপ বান্ডলে কখনও নয়।',
     },
     ingestion: {
       heading: 'নাগরিক বার্তা গ্রহণ',

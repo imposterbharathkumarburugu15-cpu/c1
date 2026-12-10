@@ -2,24 +2,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BarChart3, Layers, Trash2 } from 'lucide-react';
 import type {
   IncidentRecord,
-  QueueStats,
   SimulateNightEvent,
   TrustMetricsReport,
   UILanguage,
-  VerifyAction,
 } from '../shared/schemas.js';
 import { SIMULATE_NIGHT_MESSAGES } from '../shared/simulateNight.js';
 import { UI_STRINGS } from '../shared/i18n.js';
 import {
   clearIncidents,
-  fetchHealth,
-  fetchIncidents,
   resetSimulateNight,
-  verifyIncident,
   type SimulateResetResponse,
   type SimulateStepResponse,
-  type TriageResponse,
 } from './api/client.js';
+import { useIncidents } from './hooks/useIncidents.js';
+import { ApiTokenControls } from './components/ApiTokenControls.js';
 import { SafetyBanner } from './components/SafetyBanner.js';
 import { IngestionPanel } from './components/IngestionPanel.js';
 import { SimulateNightBar } from './components/SimulateNightBar.js';
@@ -55,14 +51,20 @@ export default function App({
     }
   }, [uiLang]);
   const [activeTab, setActiveTab] = useState<'command' | 'trust'>(initialTab);
-  const [pipelineMode, setPipelineMode] = useState<'gemini' | 'fallback'>(
-    'fallback',
-  );
-  const [incidents, setIncidents] =
-    useState<IncidentRecord[]>(initialIncidents);
-  const [stats, setStats] = useState<QueueStats | null>(null);
-  const [isLoading, setIsLoading] = useState(initialIncidents.length === 0);
-  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const {
+    incidents,
+    stats,
+    pipelineMode,
+    isLoading,
+    loadError,
+    loadWorkspaceData,
+    refreshQueue,
+    handleTriageSuccess,
+    handleVerifyIncident,
+    applySnapshot,
+    setLoadError,
+  } = useIncidents({ initialIncidents });
 
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(
     null,
@@ -84,70 +86,24 @@ export default function App({
 
   const strings = UI_STRINGS[uiLang];
 
-  const loadWorkspaceData = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
-    try {
-      const [healthRes, incidentsRes] = await Promise.all([
-        fetchHealth(),
-        fetchIncidents(),
-      ]);
-      setPipelineMode(healthRes.mode);
-      setIncidents(incidentsRes.incidents);
-      setStats(incidentsRes.stats);
-    } catch (err) {
-      setLoadError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to reach CrisisSense backend.',
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (initialIncidents.length === 0) {
-      void loadWorkspaceData();
-    }
-  }, [initialIncidents.length, loadWorkspaceData]);
-
-  const refreshQueue = useCallback(async () => {
-    const res = await fetchIncidents();
-    setIncidents(res.incidents);
-    setStats(res.stats);
-  }, []);
-
-  const handleTriageSuccess = useCallback(
-    (res: TriageResponse) => {
-      setPipelineMode(res.mode);
-      setStats(res.stats);
-      if (res.allIncidents) {
-        setIncidents(res.allIncidents);
-      } else {
-        void refreshQueue();
+  const handleStepComplete = useCallback(
+    (res: SimulateStepResponse) => {
+      applySnapshot(res.incidents, res.stats);
+      setSimulateIndex(res.index);
+      setSimulateTotal(res.total);
+      setSimulateCompleted(res.completed || res.done);
+      if (res.event) {
+        setSimulateLastEvent(res.event);
+      }
+      if (res.incident) {
+        setSelectedIncidentId(res.incident.id);
       }
     },
-    [refreshQueue],
+    [applySnapshot],
   );
-
-  const handleStepComplete = useCallback((res: SimulateStepResponse) => {
-    setIncidents(res.incidents);
-    setStats(res.stats);
-    setSimulateIndex(res.index);
-    setSimulateTotal(res.total);
-    setSimulateCompleted(res.completed || res.done);
-    if (res.event) {
-      setSimulateLastEvent(res.event);
-    }
-    if (res.incident) {
-      setSelectedIncidentId(res.incident.id);
-    }
-  }, []);
 
   const handleResetComplete = useCallback(
     (res: SimulateResetResponse) => {
-      setStats(res.stats);
       setSimulateIndex(res.index);
       setSimulateTotal(res.total);
       setSimulateCompleted(res.completed);
@@ -159,15 +115,6 @@ export default function App({
     [refreshQueue],
   );
 
-  const handleVerifyIncident = useCallback(
-    async (id: string, payload: VerifyAction) => {
-      const res = await verifyIncident(id, payload);
-      setStats(res.stats);
-      await refreshQueue();
-    },
-    [refreshQueue],
-  );
-
   const handleClearQueue = async () => {
     setIsClearing(true);
     try {
@@ -175,8 +122,7 @@ export default function App({
         clearIncidents(),
         resetSimulateNight(),
       ]);
-      setIncidents([]);
-      setStats(clearRes.stats);
+      applySnapshot([], clearRes.stats);
       setSimulateIndex(simResetRes.index);
       setSimulateTotal(simResetRes.total);
       setSimulateCompleted(simResetRes.completed);
@@ -222,12 +168,16 @@ export default function App({
                 className={`mode-pill ${
                   pipelineMode === 'gemini'
                     ? 'mode-pill--gemini'
-                    : 'mode-pill--fallback'
+                    : pipelineMode === 'mixed'
+                      ? 'mode-pill--mixed'
+                      : 'mode-pill--fallback'
                 }`}
               >
                 {pipelineMode === 'gemini'
                   ? strings.header.modeGemini
-                  : strings.header.modeFallback}
+                  : pipelineMode === 'mixed'
+                    ? strings.header.modeMixed
+                    : strings.header.modeFallback}
               </span>
             </div>
             <p className="brand-subtitle">{strings.appSubtitle}</p>
@@ -278,6 +228,11 @@ export default function App({
                 </button>
               ))}
             </div>
+
+            <ApiTokenControls
+              uiLang={uiLang}
+              onTokenChanged={() => void loadWorkspaceData()}
+            />
 
             <button
               type="button"

@@ -95,6 +95,13 @@ export type ResourceSuggestion = z.infer<typeof ResourceSuggestionSchema>;
 
 export const PipelineStageTraceSchema = z.object({
   agent: z.enum(['Extractor', 'Prioritizer', 'Deduper', 'Planner', 'Auditor']),
+  /**
+   * Execution order of the stage at runtime (Extractor 1, Auditor 2,
+   * Prioritizer 3, Planner 4, Deduper 5). The pipelineTrace array itself
+   * keeps the canonical order documented in the README; consumers that
+   * need execution order sort by this field.
+   */
+  step: z.number().int().min(1).max(5),
   promptVersion: z.string(),
   mode: z.enum(['gemini', 'deterministic', 'fallback']),
   durationMs: z.number().min(0),

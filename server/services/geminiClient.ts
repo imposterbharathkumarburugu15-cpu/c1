@@ -20,6 +20,76 @@ function stripJsonFences(raw: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+/** Shape of the Gemini generateContent response we consume. */
+interface GeminiHttpResponse {
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+}
+
+/** Extracts and validates the model text from a successful HTTP response. */
+function extractCandidateText(payload: GeminiHttpResponse): string | null {
+  return payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
+}
+
+/** Parses and schema-validates the model's JSON output. */
+function parseModelJson(
+  rawText: string,
+): { ok: true; data: LLMExtractionOutput } | { ok: false; reason: string } {
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(stripJsonFences(rawText));
+  } catch {
+    return { ok: false, reason: 'Gemini returned invalid JSON' };
+  }
+  const validated = LLMExtractionOutputSchema.safeParse(parsedJson);
+  if (!validated.success) {
+    return {
+      ok: false,
+      reason: 'Gemini output failed strict schema validation',
+    };
+  }
+  return { ok: true, data: validated.data };
+}
+
+/** Posts the guarded extraction prompt to the Gemini REST endpoint. */
+function postGeminiRequest(
+  endpoint: string,
+  apiKey: string,
+  systemInstruction: string,
+  userPrompt: string,
+): Promise<Response> {
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+      },
+    }),
+    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+  });
+}
+
+/** Reads the HTTP response and returns either the candidate text or a failure reason. */
+async function readGeminiCandidateText(
+  response: Response,
+): Promise<{ ok: true; rawText: string } | { ok: false; reason: string }> {
+  if (!response.ok) {
+    return { ok: false, reason: `Gemini HTTP ${response.status}` };
+  }
+  const payload = (await response.json()) as GeminiHttpResponse;
+  const rawText = extractCandidateText(payload);
+  if (!rawText) {
+    return { ok: false, reason: 'Gemini returned empty content' };
+  }
+  return { ok: true, rawText };
+}
+
 export async function extractWithGemini(
   maskedSanitizedText: string,
 ): Promise<
@@ -42,60 +112,24 @@ export async function extractWithGemini(
     buildExtractorPrompt(maskedSanitizedText);
 
   try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-        },
-      }),
-      signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
-    });
+    const response = await postGeminiRequest(
+      endpoint,
+      apiKey,
+      systemInstruction,
+      userPrompt,
+    );
 
     const durationMs = Date.now() - start;
-    if (!response.ok) {
-      return {
-        ok: false,
-        reason: `Gemini HTTP ${response.status}`,
-        durationMs,
-      };
+    const candidate = await readGeminiCandidateText(response);
+    if (!candidate.ok) {
+      return { ok: false, reason: candidate.reason, durationMs };
     }
 
-    const payload = (await response.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      return { ok: false, reason: 'Gemini returned empty content', durationMs };
+    const parsed = parseModelJson(candidate.rawText);
+    if (!parsed.ok) {
+      return { ok: false, reason: parsed.reason, durationMs };
     }
-
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(stripJsonFences(rawText));
-    } catch {
-      return {
-        ok: false,
-        reason: 'Gemini returned invalid JSON',
-        durationMs,
-      };
-    }
-    const validated = LLMExtractionOutputSchema.safeParse(parsedJson);
-    if (!validated.success) {
-      return {
-        ok: false,
-        reason: 'Gemini output failed strict schema validation',
-        durationMs,
-      };
-    }
-
-    return { ok: true, data: validated.data, durationMs };
+    return { ok: true, data: parsed.data, durationMs };
   } catch (err) {
     const durationMs = Date.now() - start;
     const message =

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../server/app.js';
+import { extractInjuries } from '../server/services/fallbackPipeline.js';
 import {
   IncidentStore,
   incidentStore,
@@ -405,5 +406,50 @@ describe('Adversarial boundary & regression probes', () => {
     expect(jsonErrRec.pipelineTrace[0].warnings.join(' ')).toContain(
       'Gemini returned invalid JSON',
     );
+  });
+
+  it('recognizes native-script negation, rescans later genuine injuries, and stamps trace execution steps', async () => {
+    // N-1: Bengali and Hindi negations in native script extract nothing.
+    expect(extractInjuries('কোনো আহত নেই, পানি ঢুকছে।')).toBeNull();
+    expect(extractInjuries('কোনো চোট নেই, শুধু পানি।')).toBeNull();
+    expect(extractInjuries('कोई घायल नहीं है, पानी भर गया है।')).toBeNull();
+    expect(extractInjuries('घायल नहीं, सिर्फ पानी भरा है।')).toBeNull();
+    // Positive controls: genuine native-script injuries still extract.
+    expect(extractInjuries('घायल मिले हैं दो लोग, नदी किनारे।')).toEqual([
+      'injured',
+    ]);
+    expect(extractInjuries('দুইজন আহত হয়েছে, দরকার অ্যাম্বুলেন্স।')).toEqual([
+      'injured',
+    ]);
+
+    // N-2: a negated early mention must not suppress a later genuine one.
+    expect(
+      extractInjuries(
+        'No bleeding initially but now a man is bleeding heavily near the bridge.',
+      ),
+    ).toEqual(['bleeding']);
+    expect(
+      extractInjuries(
+        'Initially no injuries were reported, but now two people are injured at the ghat.',
+      ),
+    ).toEqual(['injured']);
+
+    // F-08: every trace stage carries its runtime execution step, and the
+    // auditor's step (2) proves it runs right after the extractor.
+    const store = new IncidentStore();
+    const rec = await triageMessage(
+      {
+        text: 'Flooding at Gosaba market, three people stranded.',
+        source: 'manual',
+      },
+      store,
+      { forceFallback: true },
+    );
+    const steps = rec.pipelineTrace.map((s) => s.step).sort((a, b) => a - b);
+    expect(steps).toEqual([1, 2, 3, 4, 5]);
+    const byStep = new Map(rec.pipelineTrace.map((s) => [s.step, s.agent]));
+    expect(byStep.get(1)).toBe('Extractor');
+    expect(byStep.get(2)).toBe('Auditor');
+    expect(byStep.get(5)).toBe('Deduper');
   });
 });

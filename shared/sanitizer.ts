@@ -62,6 +62,76 @@ const SPAM_RULES: ReadonlyArray<{ label: string; regex: RegExp }> = [
   { label: 'excessive_repetition', regex: /(.)\1{14,}/ },
 ];
 
+/** Accumulates injection pattern labels and human-readable reasons. */
+interface FlagAccumulator {
+  injectionPatterns: string[];
+  reasons: string[];
+}
+
+/**
+ * Records every as-yet-unseen injection rule that matches the given text,
+ * preserving rule order. Called once before and once after XSS stripping.
+ */
+function collectInjectionHits(
+  text: string,
+  seenLabels: Set<string>,
+  acc: FlagAccumulator,
+): void {
+  for (const rule of INJECTION_RULES) {
+    if (!seenLabels.has(rule.label) && rule.regex.test(text)) {
+      seenLabels.add(rule.label);
+      acc.injectionPatterns.push(rule.label);
+      acc.reasons.push(`Prompt injection pattern detected (${rule.label})`);
+    }
+  }
+}
+
+/** Strips script/iframe/style blocks, event handlers, JS URIs, and tags. */
+function stripXssPayloads(text: string): {
+  text: string;
+  changed: boolean;
+} {
+  const stripped = text
+    .replace(SCRIPT_BLOCK_RE, ' ')
+    .replace(IFRAME_BLOCK_RE, ' ')
+    .replace(STYLE_BLOCK_RE, ' ')
+    .replace(EVENT_HANDLER_RE, ' ')
+    .replace(JAVASCRIPT_URI_RE, ' ')
+    .replace(HTML_TAG_RE, ' ');
+  return { text: stripped, changed: stripped !== text };
+}
+
+/** Collapses runs of spaces/tabs and blank lines, then trims. */
+function collapseWhitespace(text: string): string {
+  return text
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Appends prank/spam reasons and returns the two suspicion flags. */
+function collectPrankAndSpamFlags(
+  text: string,
+  reasons: string[],
+): { prankSuspected: boolean; spamSuspected: boolean } {
+  let prankSuspected = false;
+  for (const rule of PRANK_RULES) {
+    if (rule.regex.test(text)) {
+      prankSuspected = true;
+      reasons.push(`Prank indicator detected (${rule.label})`);
+    }
+  }
+
+  let spamSuspected = false;
+  for (const rule of SPAM_RULES) {
+    if (rule.regex.test(text)) {
+      spamSuspected = true;
+      reasons.push(`Spam indicator detected (${rule.label})`);
+    }
+  }
+  return { prankSuspected, spamSuspected };
+}
+
 export function sanitizeCitizenText(rawInput: string): {
   sanitizedText: string;
   securityFlags: SecurityFlags;
@@ -71,74 +141,36 @@ export function sanitizeCitizenText(rawInput: string): {
     .replace(ZERO_WIDTH_AND_BIDI_RE, '')
     .replace(CONTROL_CHARS_RE, '');
 
-  const injectionPatterns: string[] = [];
+  const acc: FlagAccumulator = { injectionPatterns: [], reasons: [] };
   const seenInjectionLabels = new Set<string>();
-  const reasons: string[] = [];
 
   // Run INJECTION_RULES before HTML/XML tag stripping so delimiter breakout tags cannot hide behind XSS stripping.
-  for (const rule of INJECTION_RULES) {
-    if (rule.regex.test(preXssText)) {
-      seenInjectionLabels.add(rule.label);
-      injectionPatterns.push(rule.label);
-      reasons.push(`Prompt injection pattern detected (${rule.label})`);
-    }
-  }
+  collectInjectionHits(preXssText, seenInjectionLabels, acc);
 
-  const text = preXssText
-    .replace(SCRIPT_BLOCK_RE, ' ')
-    .replace(IFRAME_BLOCK_RE, ' ')
-    .replace(STYLE_BLOCK_RE, ' ')
-    .replace(EVENT_HANDLER_RE, ' ')
-    .replace(JAVASCRIPT_URI_RE, ' ')
-    .replace(HTML_TAG_RE, ' ');
-
-  const xssSanitized = text !== preXssText;
-  const sanitizedText = text
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const { text: strippedText, changed: xssSanitized } =
+    stripXssPayloads(preXssText);
+  const sanitizedText = collapseWhitespace(strippedText);
 
   // Also check post-XSS text in case HTML tags split an injection keyword across tokens.
-  for (const rule of INJECTION_RULES) {
-    if (
-      !seenInjectionLabels.has(rule.label) &&
-      rule.regex.test(sanitizedText)
-    ) {
-      seenInjectionLabels.add(rule.label);
-      injectionPatterns.push(rule.label);
-      reasons.push(`Prompt injection pattern detected (${rule.label})`);
-    }
-  }
-
-  let prankSuspected = false;
-  for (const rule of PRANK_RULES) {
-    if (rule.regex.test(sanitizedText)) {
-      prankSuspected = true;
-      reasons.push(`Prank indicator detected (${rule.label})`);
-    }
-  }
-
-  let spamSuspected = false;
-  for (const rule of SPAM_RULES) {
-    if (rule.regex.test(sanitizedText)) {
-      spamSuspected = true;
-      reasons.push(`Spam indicator detected (${rule.label})`);
-    }
-  }
+  collectInjectionHits(sanitizedText, seenInjectionLabels, acc);
+  const { prankSuspected, spamSuspected } = collectPrankAndSpamFlags(
+    sanitizedText,
+    acc.reasons,
+  );
 
   if (xssSanitized) {
-    reasons.push('HTML/script payload stripped');
+    acc.reasons.push('HTML/script payload stripped');
   }
 
   return {
     sanitizedText,
     securityFlags: {
-      promptInjectionDetected: injectionPatterns.length > 0,
-      injectionPatterns,
+      promptInjectionDetected: acc.injectionPatterns.length > 0,
+      injectionPatterns: acc.injectionPatterns,
       prankSuspected,
       spamSuspected,
       xssSanitized,
-      reasons,
+      reasons: acc.reasons,
     },
   };
 }

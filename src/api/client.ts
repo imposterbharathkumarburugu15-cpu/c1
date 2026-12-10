@@ -23,7 +23,9 @@ export interface TriageResponse {
   incidents: IncidentRecord[];
   allIncidents?: IncidentRecord[];
   stats: QueueStats;
-  mode: 'gemini' | 'fallback';
+  /** Mode the returned incidents actually used: "mixed" when a batch
+   * combined Gemini and fallback extractions. */
+  mode: 'gemini' | 'fallback' | 'mixed';
 }
 
 export interface VerifyResponse {
@@ -53,6 +55,22 @@ export interface SimulateStepResponse {
   incident: IncidentRecord | null;
   incidents: IncidentRecord[];
   stats: QueueStats;
+}
+
+/**
+ * Returns Authorization headers for API calls. The token is NEVER compiled
+ * into the bundle: any VITE_* variable becomes public JavaScript, so the
+ * only supported path is the operator entering the token at runtime, stored
+ * in localStorage via the header token dialog (crisissense.apiToken).
+ */
+function authHeaders(): Record<string, string> {
+  let token: string | null = null;
+  try {
+    token = globalThis.localStorage?.getItem('crisissense.apiToken') ?? null;
+  } catch {
+    // localStorage unavailable (SSR/privacy mode) — no token header.
+  }
+  return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
 async function parseJsonOrThrow<T>(res: Response): Promise<T> {
@@ -86,7 +104,9 @@ export async function fetchHealth(): Promise<HealthResponse> {
 }
 
 export async function fetchIncidents(): Promise<IncidentsResponse> {
-  const res = await fetch('/api/incidents');
+  // Auth-enabled deployments protect GET endpoints too; the token is sent
+  // when the operator stored one, and omitted in open demo mode.
+  const res = await fetch('/api/incidents', { headers: authHeaders() });
   return parseJsonOrThrow<IncidentsResponse>(res);
 }
 
@@ -95,7 +115,7 @@ export async function triageMessages(
 ): Promise<TriageResponse> {
   const res = await fetch('/api/triage', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify({ messages }),
   });
   return parseJsonOrThrow<TriageResponse>(res);
@@ -107,7 +127,7 @@ export async function verifyIncident(
 ): Promise<VerifyResponse> {
   const res = await fetch(`/api/incidents/${encodeURIComponent(id)}/verify`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...authHeaders() },
     body: JSON.stringify(actionPayload),
   });
   return parseJsonOrThrow<VerifyResponse>(res);
@@ -116,6 +136,7 @@ export async function verifyIncident(
 export async function clearIncidents(): Promise<ClearIncidentsResponse> {
   const res = await fetch('/api/incidents', {
     method: 'DELETE',
+    headers: authHeaders(),
   });
   return parseJsonOrThrow<ClearIncidentsResponse>(res);
 }
@@ -123,6 +144,7 @@ export async function clearIncidents(): Promise<ClearIncidentsResponse> {
 export async function resetSimulateNight(): Promise<SimulateResetResponse> {
   const res = await fetch('/api/simulate-night/reset', {
     method: 'POST',
+    headers: authHeaders(),
   });
   return parseJsonOrThrow<SimulateResetResponse>(res);
 }
@@ -130,6 +152,7 @@ export async function resetSimulateNight(): Promise<SimulateResetResponse> {
 export async function stepSimulateNight(): Promise<SimulateStepResponse> {
   const res = await fetch('/api/simulate-night/step', {
     method: 'POST',
+    headers: authHeaders(),
   });
   return parseJsonOrThrow<SimulateStepResponse>(res);
 }
@@ -137,8 +160,12 @@ export async function stepSimulateNight(): Promise<SimulateStepResponse> {
 export async function fetchTrustMetrics(
   mode: 'deterministic' | 'live' = 'deterministic',
 ): Promise<TrustMetricsReport> {
+  // Live mode fans out to Gemini server-side and always requires the token.
   const res = await fetch(
     `/api/trust-metrics?mode=${encodeURIComponent(mode)}`,
+    {
+      headers: authHeaders(),
+    },
   );
   return parseJsonOrThrow<TrustMetricsReport>(res);
 }

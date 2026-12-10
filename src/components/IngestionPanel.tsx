@@ -9,6 +9,8 @@ interface IngestionPanelProps {
   onTriageSuccess: (response: TriageResponse) => void;
 }
 
+type IngestionAllStrings = (typeof UI_STRINGS)['en'];
+
 interface QuickPreset {
   id: string;
   label: string;
@@ -81,17 +83,59 @@ function parseBulkMessages(
   }));
 }
 
-export function IngestionPanel({
-  uiLang,
-  onTriageSuccess,
-}: IngestionPanelProps) {
-  const strings = UI_STRINGS[uiLang];
-  const [text, setText] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+/** Builds a configured SpeechRecognition instance for one dictation session. */
+function createSpeechRecognition(
+  uiLang: UILanguage,
+  onTranscript: (combined: string) => void,
+  onError: () => void,
+  onEnd: () => void,
+): SpeechRecognition {
+  const SpeechRecognitionCtor =
+    window.SpeechRecognition ?? window.webkitSpeechRecognition;
+  if (!SpeechRecognitionCtor) {
+    throw new Error('Speech recognition unavailable');
+  }
+  const recognition = new SpeechRecognitionCtor();
+  recognition.lang = VOICE_LANG_MAP[uiLang];
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 1;
+
+  recognition.onresult = (event: SpeechRecognitionEvent) => {
+    const transcripts: string[] = [];
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const result = event.results[i];
+      if (result && result.isFinal && result[0]) {
+        transcripts.push(result[0].transcript.trim());
+      }
+    }
+    const combined = transcripts.filter(Boolean).join(' ');
+    if (combined) {
+      onTranscript(combined);
+    }
+  };
+
+  recognition.onerror = onError;
+  recognition.onend = onEnd;
+  return recognition;
+}
+
+/**
+ * Hook wiring Web Speech dictation with the locale matching the UI
+ * language. Aborts any active recognition on unmount and surfaces a
+ * localized notice when speech recognition is unavailable.
+ */
+function useVoiceDictation(
+  uiLang: UILanguage,
+  onTranscript: (combined: string) => void,
+  unsupportedNotice: string,
+): {
+  voiceListening: boolean;
+  voiceNotice: string | null;
+  toggleVoice: () => void;
+} {
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
-  const [usedVoice, setUsedVoice] = useState(false);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
 
   useEffect(() => {
@@ -107,14 +151,11 @@ export function IngestionPanel({
     };
   }, []);
 
-  const parsedBatch = parseBulkMessages(text, usedVoice);
-
-  const handleVoiceToggle = () => {
+  const toggleVoice = () => {
     setVoiceNotice(null);
-    setErrorMsg(null);
 
     if (typeof window === 'undefined') {
-      setVoiceNotice(strings.ingestion.voiceUnsupported);
+      setVoiceNotice(unsupportedNotice);
       return;
     }
 
@@ -131,52 +172,121 @@ export function IngestionPanel({
       window.SpeechRecognition ?? window.webkitSpeechRecognition;
 
     if (!SpeechRecognitionCtor) {
-      setVoiceNotice(strings.ingestion.voiceUnsupported);
+      setVoiceNotice(unsupportedNotice);
       return;
     }
 
     try {
-      const recognition = new SpeechRecognitionCtor();
-      recognition.lang = VOICE_LANG_MAP[uiLang];
-      recognition.continuous = false;
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
-
-      recognition.onresult = (event: SpeechRecognitionEvent) => {
-        const transcripts: string[] = [];
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const result = event.results[i];
-          if (result && result.isFinal && result[0]) {
-            transcripts.push(result[0].transcript.trim());
-          }
-        }
-        const combined = transcripts.filter(Boolean).join(' ');
-        if (combined) {
-          setText((prev) =>
-            prev.trim() ? `${prev.trim()} ${combined}` : combined,
-          );
-          setUsedVoice(true);
-        }
-      };
-
-      recognition.onerror = () => {
-        setVoiceListening(false);
-        setVoiceNotice(strings.ingestion.voiceUnsupported);
-      };
-
-      recognition.onend = () => {
-        setVoiceListening(false);
-        recognitionRef.current = null;
-      };
-
+      const recognition = createSpeechRecognition(
+        uiLang,
+        onTranscript,
+        () => {
+          setVoiceListening(false);
+          setVoiceNotice(unsupportedNotice);
+        },
+        () => {
+          setVoiceListening(false);
+          recognitionRef.current = null;
+        },
+      );
       recognitionRef.current = recognition;
       setVoiceListening(true);
       recognition.start();
     } catch {
       setVoiceListening(false);
-      setVoiceNotice(strings.ingestion.voiceUnsupported);
+      setVoiceNotice(unsupportedNotice);
     }
   };
+
+  return { voiceListening, voiceNotice, toggleVoice };
+}
+
+/** Submit button, voice-dictation toggle, and the bulk-separator hint. */
+function IngestionActionsRow(props: {
+  strings: IngestionAllStrings;
+  isSubmitting: boolean;
+  voiceListening: boolean;
+  voiceLocale: string;
+  onToggleVoice: () => void;
+}) {
+  const ingestion = props.strings.ingestion;
+  return (
+    <div className="ingestion-actions-row">
+      <div className="ingestion-btn-group">
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={props.isSubmitting}
+        >
+          <Send size={16} aria-hidden="true" />
+          {props.isSubmitting ? ingestion.submitting : ingestion.submitButton}
+        </button>
+
+        <button
+          type="button"
+          className={`btn ${props.voiceListening ? 'btn-voice-active' : ''}`}
+          onClick={props.onToggleVoice}
+          aria-label={props.strings.aria.voiceInput}
+          aria-pressed={props.voiceListening}
+        >
+          {props.voiceListening ? (
+            <MicOff size={16} aria-hidden="true" />
+          ) : (
+            <Mic size={16} aria-hidden="true" />
+          )}
+          {props.voiceListening
+            ? ingestion.voiceListening
+            : `${ingestion.voiceButton} (${props.voiceLocale})`}
+        </button>
+      </div>
+
+      <span id="ingestion-bulk-hint" className="ingestion-hint">
+        {ingestion.bulkHint}
+      </span>
+    </div>
+  );
+}
+
+/** One-click sample reports used by operators to exercise the pipeline. */
+function PresetRow(props: {
+  strings: IngestionAllStrings;
+  onPresetClick: (presetText: string) => void;
+}) {
+  return (
+    <div className="presets-row">
+      <span className="presets-label">
+        {props.strings.ingestion.presetsLabel}
+      </span>
+      {QUICK_PRESETS.map((preset) => (
+        <button
+          key={preset.id}
+          type="button"
+          className="preset-btn"
+          onClick={() => props.onPresetClick(preset.text)}
+        >
+          {preset.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Submit flow: parse, validate, call the triage API, surface errors. */
+function useIngestionSubmit(
+  text: string,
+  usedVoice: boolean,
+  emptyError: string,
+  setText: (value: string) => void,
+  setUsedVoice: (value: boolean) => void,
+  onTriageSuccess: (response: TriageResponse) => void,
+): {
+  isSubmitting: boolean;
+  errorMsg: string | null;
+  setErrorMsg: (value: string | null) => void;
+  handleSubmit: (event: React.FormEvent) => Promise<void>;
+} {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -184,7 +294,7 @@ export function IngestionPanel({
 
     const messages = parseBulkMessages(text, usedVoice);
     if (messages.length === 0) {
-      setErrorMsg(strings.ingestion.errorEmpty);
+      setErrorMsg(emptyError);
       return;
     }
 
@@ -205,6 +315,120 @@ export function IngestionPanel({
     }
   };
 
+  return { isSubmitting, errorMsg, setErrorMsg, handleSubmit };
+}
+
+/** Panel heading with the live parsed-batch counter badge. */
+function IngestionPanelHeader(props: {
+  strings: IngestionAllStrings;
+  parsedCount: number;
+}) {
+  return (
+    <div className="panel-header">
+      <div>
+        <h2 id="ingestion-heading" className="panel-title">
+          {props.strings.ingestion.heading}
+        </h2>
+        <p className="panel-subtitle">{props.strings.ingestion.subheading}</p>
+      </div>
+      {props.parsedCount > 0 && (
+        <span className="badge badge-neutral tabular-nums" aria-live="polite">
+          {props.parsedCount} / 50
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Citizen message textarea with aria wiring and error announcement. */
+function IngestionTextArea(props: {
+  strings: IngestionAllStrings;
+  text: string;
+  hasError: boolean;
+  onTextChange: (value: string) => void;
+}) {
+  return (
+    <>
+      <label htmlFor="citizen-message-input" className="sr-only">
+        {props.strings.ingestion.heading}
+      </label>
+      <textarea
+        id="citizen-message-input"
+        className="ingestion-textarea"
+        value={props.text}
+        onChange={(e) => props.onTextChange(e.target.value)}
+        placeholder={props.strings.ingestion.placeholder}
+        rows={4}
+        aria-invalid={props.hasError}
+        aria-describedby={
+          props.hasError
+            ? 'ingestion-error ingestion-bulk-hint'
+            : 'ingestion-bulk-hint'
+        }
+      />
+    </>
+  );
+}
+
+/** Submit/voice error alert plus voice-unsupported notice. */
+function IngestionStatusMessages(props: {
+  errorMsg: string | null;
+  voiceNotice: string | null;
+}) {
+  return (
+    <>
+      {props.errorMsg && (
+        <div
+          id="ingestion-error"
+          className="status-message status-message--error"
+          role="alert"
+        >
+          {props.errorMsg}
+        </div>
+      )}
+      {props.voiceNotice && (
+        <div className="status-message status-message--warn" role="status">
+          {props.voiceNotice}
+        </div>
+      )}
+    </>
+  );
+}
+
+export function IngestionPanel({
+  uiLang,
+  onTriageSuccess,
+}: IngestionPanelProps) {
+  const strings = UI_STRINGS[uiLang];
+  const [text, setText] = useState('');
+  const [usedVoice, setUsedVoice] = useState(false);
+
+  const handleTranscript = (combined: string) => {
+    setText((prev) => (prev.trim() ? `${prev.trim()} ${combined}` : combined));
+    setUsedVoice(true);
+  };
+  const voice = useVoiceDictation(
+    uiLang,
+    handleTranscript,
+    strings.ingestion.voiceUnsupported,
+  );
+
+  const { isSubmitting, errorMsg, setErrorMsg, handleSubmit } =
+    useIngestionSubmit(
+      text,
+      usedVoice,
+      strings.ingestion.errorEmpty,
+      setText,
+      setUsedVoice,
+      onTriageSuccess,
+    );
+  const parsedBatch = parseBulkMessages(text, usedVoice);
+
+  const handleVoiceToggle = () => {
+    setErrorMsg(null);
+    voice.toggleVoice();
+  };
+
   const handlePresetClick = (presetText: string) => {
     setErrorMsg(null);
     setText((prev) =>
@@ -214,110 +438,41 @@ export function IngestionPanel({
 
   return (
     <section className="panel" aria-labelledby="ingestion-heading">
-      <div className="panel-header">
-        <div>
-          <h2 id="ingestion-heading" className="panel-title">
-            {strings.ingestion.heading}
-          </h2>
-          <p className="panel-subtitle">{strings.ingestion.subheading}</p>
-        </div>
-        {parsedBatch.length > 0 && (
-          <span className="badge badge-neutral tabular-nums" aria-live="polite">
-            {parsedBatch.length} / 50
-          </span>
-        )}
-      </div>
+      <IngestionPanelHeader
+        strings={strings}
+        parsedCount={parsedBatch.length}
+      />
 
       <div className="panel-body">
-        <form className="ingestion-form" onSubmit={handleSubmit} noValidate>
-          <label htmlFor="citizen-message-input" className="sr-only">
-            {strings.ingestion.heading}
-          </label>
-          <textarea
-            id="citizen-message-input"
-            className="ingestion-textarea"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
+        <form
+          className="ingestion-form"
+          onSubmit={(e) => void handleSubmit(e)}
+          noValidate
+        >
+          <IngestionTextArea
+            strings={strings}
+            text={text}
+            hasError={Boolean(errorMsg)}
+            onTextChange={(value) => {
+              setText(value);
               if (errorMsg) setErrorMsg(null);
             }}
-            placeholder={strings.ingestion.placeholder}
-            rows={4}
-            aria-invalid={Boolean(errorMsg)}
-            aria-describedby={
-              errorMsg
-                ? 'ingestion-error ingestion-bulk-hint'
-                : 'ingestion-bulk-hint'
-            }
           />
 
-          <div className="ingestion-actions-row">
-            <div className="ingestion-btn-group">
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={isSubmitting}
-              >
-                <Send size={16} aria-hidden="true" />
-                {isSubmitting
-                  ? strings.ingestion.submitting
-                  : strings.ingestion.submitButton}
-              </button>
+          <IngestionActionsRow
+            strings={strings}
+            isSubmitting={isSubmitting}
+            voiceListening={voice.voiceListening}
+            voiceLocale={VOICE_LANG_MAP[uiLang]}
+            onToggleVoice={handleVoiceToggle}
+          />
 
-              <button
-                type="button"
-                className={`btn ${voiceListening ? 'btn-voice-active' : ''}`}
-                onClick={handleVoiceToggle}
-                aria-label={strings.aria.voiceInput}
-                aria-pressed={voiceListening}
-              >
-                {voiceListening ? (
-                  <MicOff size={16} aria-hidden="true" />
-                ) : (
-                  <Mic size={16} aria-hidden="true" />
-                )}
-                {voiceListening
-                  ? strings.ingestion.voiceListening
-                  : `${strings.ingestion.voiceButton} (${VOICE_LANG_MAP[uiLang]})`}
-              </button>
-            </div>
+          <IngestionStatusMessages
+            errorMsg={errorMsg}
+            voiceNotice={voice.voiceNotice}
+          />
 
-            <span id="ingestion-bulk-hint" className="ingestion-hint">
-              {strings.ingestion.bulkHint}
-            </span>
-          </div>
-
-          {errorMsg && (
-            <div
-              id="ingestion-error"
-              className="status-message status-message--error"
-              role="alert"
-            >
-              {errorMsg}
-            </div>
-          )}
-
-          {voiceNotice && (
-            <div className="status-message status-message--warn" role="status">
-              {voiceNotice}
-            </div>
-          )}
-
-          <div className="presets-row">
-            <span className="presets-label">
-              {strings.ingestion.presetsLabel}
-            </span>
-            {QUICK_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                className="preset-btn"
-                onClick={() => handlePresetClick(preset.text)}
-              >
-                {preset.label}
-              </button>
-            ))}
-          </div>
+          <PresetRow strings={strings} onPresetClick={handlePresetClick} />
         </form>
       </div>
     </section>

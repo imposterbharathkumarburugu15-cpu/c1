@@ -352,6 +352,44 @@ interface VerifiedPinProps {
   onActivate: (center: Point) => void;
 }
 
+/** Shared SVG shapes for one pin: hit area, rings, critical halo, glyph. */
+function PinShape(props: {
+  cx: number;
+  cy: number;
+  pinRadius: number;
+  urgency: string;
+  glyph: string | number;
+}) {
+  return (
+    <>
+      <circle cx={props.cx} cy={props.cy} r={26} className="map-pin-hit" />
+      <circle
+        cx={props.cx}
+        cy={props.cy}
+        r={props.pinRadius + 5}
+        className="map-pin-focus-ring"
+      />
+      {props.urgency === 'Critical' && (
+        <circle
+          cx={props.cx}
+          cy={props.cy}
+          r={props.pinRadius + 2.5}
+          className="map-pin-critical-halo"
+        />
+      )}
+      <circle
+        cx={props.cx}
+        cy={props.cy}
+        r={props.pinRadius}
+        className={`map-pin-circle map-pin-circle--${props.urgency}`}
+      />
+      <text x={props.cx} y={props.cy} className="map-pin-count tabular-nums">
+        {props.glyph}
+      </text>
+    </>
+  );
+}
+
 /** Renders an accessible, interactive SVG pin for a verified incident. */
 export function VerifiedPin({
   incident,
@@ -367,6 +405,10 @@ export function VerifiedPin({
   const { cx, cy, pinRadius } = layout;
   const urgency = incident.extracted.urgency;
   const ariaLabel = `${strings.map.pinAriaPrefix} ${incident.extracted.location ?? ''}, ${strings.urgency[urgency]}, ${strings.queue.priorityScoreLabel} ${Math.round(incident.priorityScore)}`;
+  const glyph =
+    incident.mergedCount > 1
+      ? incident.mergedCount
+      : URGENCY_PIN_GLYPH[urgency];
 
   return (
     <g
@@ -387,32 +429,13 @@ export function VerifiedPin({
         )
       }
     >
-      <circle cx={cx} cy={cy} r={26} className="map-pin-hit" />
-      <circle
+      <PinShape
         cx={cx}
         cy={cy}
-        r={pinRadius + 5}
-        className="map-pin-focus-ring"
+        pinRadius={pinRadius}
+        urgency={urgency}
+        glyph={glyph}
       />
-      {urgency === 'Critical' && (
-        <circle
-          cx={cx}
-          cy={cy}
-          r={pinRadius + 2.5}
-          className="map-pin-critical-halo"
-        />
-      )}
-      <circle
-        cx={cx}
-        cy={cy}
-        r={pinRadius}
-        className={`map-pin-circle map-pin-circle--${urgency}`}
-      />
-      <text x={cx} y={cy} className="map-pin-count tabular-nums">
-        {incident.mergedCount > 1
-          ? incident.mergedCount
-          : URGENCY_PIN_GLYPH[urgency]}
-      </text>
     </g>
   );
 }

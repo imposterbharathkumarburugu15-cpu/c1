@@ -5,6 +5,7 @@ import {
   verifyLocationName,
   type ExtractedIncidentFields,
   type IncidentRecord,
+  type PipelineStageTrace,
   type QueueStats,
   type SecurityFlags,
   type SimulateNightEvent,
@@ -130,6 +131,41 @@ function canAttemptMerge(
   return hasVerifiedLocation(incident);
 }
 
+/** Merges extracted fields, keeping the most severe urgency and highest confidence. */
+function mergeExtractedFields(
+  existing: ExtractedIncidentFields,
+  incoming: ExtractedIncidentFields,
+  nextUrgency: UrgencyLevel,
+): ExtractedIncidentFields {
+  return {
+    ...existing,
+    urgency: nextUrgency,
+    peopleCount: mergePeopleCount(existing.peopleCount, incoming.peopleCount),
+    injuries: mergeInjuries(existing.injuries, incoming.injuries),
+    resourcesNeeded: mergeUniqueStrings(
+      existing.resourcesNeeded,
+      incoming.resourcesNeeded,
+    ),
+    confidence: Math.max(existing.confidence, incoming.confidence),
+  };
+}
+
+/** Rewrites the Deduper trace entry to record the merge destination. */
+function buildMergedTrace(
+  incomingTrace: PipelineStageTrace[],
+  clusterId: string,
+  mergedCount: number,
+): PipelineStageTrace[] {
+  return incomingTrace.map((stage) =>
+    stage.agent === 'Deduper'
+      ? {
+          ...stage,
+          summary: `Merged into cluster ${clusterId} (count=${mergedCount})`,
+        }
+      : stage,
+  );
+}
+
 /**
  * Builds an updated IncidentRecord by merging an incoming duplicate report into an existing cluster.
  */
@@ -137,46 +173,22 @@ function mergeIncidentRecords(
   existing: IncidentRecord,
   incoming: IncidentRecord,
 ): IncidentRecord {
-  const existingRank = URGENCY_RANK[existing.extracted.urgency];
-  const incomingRank = URGENCY_RANK[incoming.extracted.urgency];
-  const incomingMoreUrgent = incomingRank > existingRank;
+  const incomingMoreUrgent =
+    URGENCY_RANK[incoming.extracted.urgency] >
+    URGENCY_RANK[existing.extracted.urgency];
   const nextUrgency = incomingMoreUrgent
     ? incoming.extracted.urgency
     : existing.extracted.urgency;
   const nextMergedCount = existing.mergedCount + 1;
 
-  const mergedTrace = incoming.pipelineTrace.map((stage) =>
-    stage.agent === 'Deduper'
-      ? {
-          ...stage,
-          summary: `Merged into cluster ${existing.clusterId} (count=${nextMergedCount})`,
-        }
-      : stage,
-  );
-
   return {
     ...existing,
     updatedAt: new Date().toISOString(),
-    extracted: {
-      ...existing.extracted,
-      urgency: nextUrgency,
-      peopleCount: mergePeopleCount(
-        existing.extracted.peopleCount,
-        incoming.extracted.peopleCount,
-      ),
-      injuries: mergeInjuries(
-        existing.extracted.injuries,
-        incoming.extracted.injuries,
-      ),
-      resourcesNeeded: mergeUniqueStrings(
-        existing.extracted.resourcesNeeded,
-        incoming.extracted.resourcesNeeded,
-      ),
-      confidence: Math.max(
-        existing.extracted.confidence,
-        incoming.extracted.confidence,
-      ),
-    },
+    extracted: mergeExtractedFields(
+      existing.extracted,
+      incoming.extracted,
+      nextUrgency,
+    ),
     priorityScore: Math.min(
       100,
       Math.max(existing.priorityScore, incoming.priorityScore) + 2,
@@ -191,7 +203,11 @@ function mergeIncidentRecords(
     suggestedPlan: incomingMoreUrgent
       ? incoming.suggestedPlan
       : existing.suggestedPlan,
-    pipelineTrace: mergedTrace,
+    pipelineTrace: buildMergedTrace(
+      incoming.pipelineTrace,
+      existing.clusterId,
+      nextMergedCount,
+    ),
   };
 }
 
@@ -291,11 +307,117 @@ interface StoredMeta {
   hazardCategory: string;
 }
 
+/**
+ * Applies an operator edit, recomputing score, verification needs, and the
+ * resulting canonical key for the cluster index.
+ */
+function applyOperatorEdit(
+  existing: IncidentRecord,
+  edits: NonNullable<VerifyAction['edits']>,
+  currentCanonicalKey: string | null,
+  operatorNotes: string | null,
+  now: string,
+): { updated: IncidentRecord; nextCanonicalKey: string | null } {
+  const { nextExtracted, nextCanonicalKey } = applyIncidentEdits(
+    existing.extracted,
+    edits,
+    currentCanonicalKey,
+  );
+
+  const needsVerification = stillRequiresVerification(
+    nextExtracted,
+    existing.securityFlags,
+  );
+
+  const updated: IncidentRecord = {
+    ...existing,
+    updatedAt: now,
+    extracted: nextExtracted,
+    priorityScore: computePriorityScore(nextExtracted, existing.securityFlags),
+    verificationStatus: 'edited',
+    needsVerification,
+    verificationReasons: needsVerification ? existing.verificationReasons : [],
+    operatorNotes,
+  };
+  return { updated, nextCanonicalKey };
+}
+
 export class IncidentStore {
   private readonly records = new Map<string, IncidentRecord>();
   private readonly meta = new Map<string, StoredMeta>();
+  /**
+   * Merge-candidate index: maps "canonicalKey\\u0000hazardCategory" to the
+   * set of record IDs that carry that pair, replacing the former full scan
+   * of the records map on every ingest (O(n) per message, O(n^2) per batch).
+   * Only candidate existence is indexed; eligibility (not rejected, not
+   * suspicious, verified location) is still re-checked per record.
+   */
+  private readonly clusterIndex = new Map<string, Set<string>>();
   private simulateIndex = 0;
   private epoch = 0;
+
+  private static clusterIndexKey(
+    canonicalKey: string,
+    hazardCategory: string,
+  ): string {
+    return `${canonicalKey}\u0000${hazardCategory}`;
+  }
+
+  private addClusterIndexEntry(
+    id: string,
+    canonicalKey: string | null,
+    hazardCategory: string,
+  ): void {
+    if (!canonicalKey) return;
+    const key = IncidentStore.clusterIndexKey(canonicalKey, hazardCategory);
+    const bucket = this.clusterIndex.get(key) ?? new Set<string>();
+    bucket.add(id);
+    this.clusterIndex.set(key, bucket);
+  }
+
+  private removeClusterIndexEntry(
+    id: string,
+    canonicalKey: string | null,
+    hazardCategory: string,
+  ): void {
+    if (!canonicalKey) return;
+    const key = IncidentStore.clusterIndexKey(canonicalKey, hazardCategory);
+    const bucket = this.clusterIndex.get(key);
+    if (!bucket) return;
+    bucket.delete(id);
+    if (bucket.size === 0) this.clusterIndex.delete(key);
+  }
+
+  /**
+   * Re-syncs the cluster index after an operator verification mutation,
+   * using the mutation's previous and next metadata.
+   */
+  private syncClusterIndexAfterVerify(
+    id: string,
+    previousMeta: StoredMeta | undefined,
+    nextMeta: StoredMeta | undefined,
+    nextRecord: IncidentRecord,
+  ): void {
+    if (previousMeta) {
+      this.removeClusterIndexEntry(
+        id,
+        previousMeta.canonicalKey,
+        previousMeta.hazardCategory,
+      );
+    }
+    const mergeEligible =
+      nextMeta &&
+      nextRecord.verificationStatus !== 'rejected' &&
+      !isSuspicious(nextRecord) &&
+      hasVerifiedLocation(nextRecord);
+    if (nextMeta && mergeEligible) {
+      this.addClusterIndexEntry(
+        id,
+        nextMeta.canonicalKey,
+        nextMeta.hazardCategory,
+      );
+    }
+  }
 
   getEpoch(): number {
     return this.epoch;
@@ -392,8 +514,15 @@ export class IncidentStore {
   ): IncidentRecord | undefined {
     if (incomingSuspicious || !canonicalKey) return undefined;
 
-    for (const candidate of this.records.values()) {
+    const bucket = this.clusterIndex.get(
+      IncidentStore.clusterIndexKey(canonicalKey, hazardCategory),
+    );
+    if (!bucket) return undefined;
+
+    for (const candidateId of bucket) {
+      const candidate = this.records.get(candidateId);
       if (
+        candidate &&
         this.isEligibleMergeCandidate(candidate, canonicalKey, hazardCategory)
       ) {
         return candidate;
@@ -418,6 +547,7 @@ export class IncidentStore {
     if (!existing) {
       this.records.set(incident.id, incident);
       this.meta.set(incident.id, { canonicalKey, hazardCategory });
+      this.addClusterIndexEntry(incident.id, canonicalKey, hazardCategory);
       return { record: incident, merged: false };
     }
 
@@ -434,6 +564,7 @@ export class IncidentStore {
     if (!existing) return null;
 
     const now = new Date().toISOString();
+    const existingMeta = this.meta.get(id);
     const operatorNotes =
       payload.operatorNotes !== undefined
         ? cleanOperatorText(payload.operatorNotes) || null
@@ -447,43 +578,29 @@ export class IncidentStore {
         now,
       );
       this.records.set(id, resolved);
+      this.syncClusterIndexAfterVerify(
+        id,
+        existingMeta,
+        existingMeta,
+        resolved,
+      );
       return resolved;
     }
 
-    const existingMeta = this.meta.get(id);
-    const { nextExtracted, nextCanonicalKey } = applyIncidentEdits(
-      existing.extracted,
+    const { updated, nextCanonicalKey } = applyOperatorEdit(
+      existing,
       payload.edits ?? {},
       existingMeta?.canonicalKey ?? null,
-    );
-
-    const nextScore = computePriorityScore(
-      nextExtracted,
-      existing.securityFlags,
-    );
-    const needsVerification = stillRequiresVerification(
-      nextExtracted,
-      existing.securityFlags,
-    );
-
-    const updated: IncidentRecord = {
-      ...existing,
-      updatedAt: now,
-      extracted: nextExtracted,
-      priorityScore: nextScore,
-      verificationStatus: 'edited',
-      needsVerification,
-      verificationReasons: needsVerification
-        ? existing.verificationReasons
-        : [],
       operatorNotes,
-    };
-
-    this.records.set(id, updated);
-    this.meta.set(id, {
+      now,
+    );
+    const nextMeta: StoredMeta = {
       canonicalKey: nextCanonicalKey,
       hazardCategory: existingMeta?.hazardCategory ?? 'general',
-    });
+    };
+    this.records.set(id, updated);
+    this.meta.set(id, nextMeta);
+    this.syncClusterIndexAfterVerify(id, existingMeta, nextMeta, updated);
     return updated;
   }
 
@@ -491,6 +608,7 @@ export class IncidentStore {
     this.epoch += 1;
     this.records.clear();
     this.meta.clear();
+    this.clusterIndex.clear();
   }
 
   getSimulateStatus(): { index: number; total: number; completed: boolean } {

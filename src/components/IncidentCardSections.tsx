@@ -379,6 +379,57 @@ interface IncidentCardActionsProps {
   onInspectPipeline: (incident: IncidentRecord, triggerEl: HTMLElement) => void;
 }
 
+/** Confirm / Edit / Reject button group (mutating actions). */
+function VerifyButtonGroup(props: {
+  q: (typeof UI_STRINGS)['en']['queue'];
+  isMutating: boolean;
+  notes: string | undefined;
+  onRunAction: (payload: VerifyAction) => void;
+  onEdit: () => void;
+}) {
+  return (
+    <div className="card-verify-buttons">
+      <button
+        type="button"
+        className="btn btn-sm btn-confirm"
+        disabled={props.isMutating}
+        onClick={() =>
+          void props.onRunAction({
+            action: 'confirm',
+            operatorNotes: props.notes,
+          })
+        }
+      >
+        <Check size={15} aria-hidden="true" />
+        {props.q.confirmBtn}
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={props.isMutating}
+        onClick={props.onEdit}
+      >
+        <Edit3 size={15} aria-hidden="true" />
+        {props.q.editBtn}
+      </button>
+      <button
+        type="button"
+        className="btn btn-sm btn-reject"
+        disabled={props.isMutating}
+        onClick={() =>
+          void props.onRunAction({
+            action: 'reject',
+            operatorNotes: props.notes,
+          })
+        }
+      >
+        <X size={15} aria-hidden="true" />
+        {props.q.rejectBtn}
+      </button>
+    </div>
+  );
+}
+
 /**
  * Renders Confirm, Edit, Reject, and Inspect Pipeline action buttons.
  */
@@ -395,39 +446,13 @@ export function IncidentCardActions({
 
   return (
     <div className="card-actions-row" onClick={(e) => e.stopPropagation()}>
-      <div className="card-verify-buttons">
-        <button
-          type="button"
-          className="btn btn-sm btn-confirm"
-          disabled={isMutating}
-          onClick={() =>
-            void onRunAction({ action: 'confirm', operatorNotes: notes })
-          }
-        >
-          <Check size={15} aria-hidden="true" />
-          {q.confirmBtn}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={isMutating}
-          onClick={onEdit}
-        >
-          <Edit3 size={15} aria-hidden="true" />
-          {q.editBtn}
-        </button>
-        <button
-          type="button"
-          className="btn btn-sm btn-reject"
-          disabled={isMutating}
-          onClick={() =>
-            void onRunAction({ action: 'reject', operatorNotes: notes })
-          }
-        >
-          <X size={15} aria-hidden="true" />
-          {q.rejectBtn}
-        </button>
-      </div>
+      <VerifyButtonGroup
+        q={q}
+        isMutating={isMutating}
+        notes={notes}
+        onRunAction={onRunAction}
+        onEdit={onEdit}
+      />
       <button
         type="button"
         className="btn btn-sm"

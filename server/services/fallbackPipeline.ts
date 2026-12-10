@@ -293,8 +293,91 @@ const WORD_NUMBERS: Readonly<Record<string, number>> = {
   panchjon: 5,
 };
 
-const NEGATED_INJURY_RE =
-  /\b(?:no|not|without|zero|neither|nor|kono|koi)\s+(?:\w+\s+){0,2}(?:injur(?:y|ies)|bleeding|blood|khoon|rokto|roktopat|fracture|broken|unconscious|fainted|behosh|burns?|hurt|wound|ghayal|ahoto|chot)\b|\b(?:kono\s+chot\s+(?:lagenni|nei)|koi\s+ghayal\s+nahi|rokto\s+nei)\b/i;
+/**
+ * Latin-script negation tokens. "nobody", "no one" and "none" were added
+ * after reviewer probes: the bare "no" token cannot match inside the single
+ * word "nobody", so "nobody is hurt at Howrah" used to rate Critical.
+ */
+const NEGATION_TOKENS =
+  'no\\s+one|nobody|nothing|none\\s+of\\s+(?:the|all|these|those)|none|without|neither|nor|not|no|zero|kono|koi';
+
+const NEGATED_INJURY_TARGETS =
+  'injur(?:y|ies|ed)|bleeding|blood|khoon|rokto|roktopat|fracture[ds]?|broken|unconscious|fainted|behosh|burns?|burned|burnt|hurt|wound(?:s|ed)?|ghayal|ahoto|chot';
+
+/**
+ * One negation governs a coordinated injury list inside the same clause
+ * ("no one injured or bleeding", "no bleeding nor burns", "no bleeding and
+ * no burns"), but a bare "and" does NOT continue the negation: "Nobody hurt
+ * and 2 people bleeding" reports a genuine casualty after the conjunction.
+ * Only "or", "nor", and "and no" extend the negated list.
+ *
+ * Global flag: only use via String.matchAll (which clones the regex).
+ */
+const NEGATED_INJURY_RE = new RegExp(
+  `\\b(?:${NEGATION_TOKENS})\\s+(?:\\w+\\s+){0,2}(?:${NEGATED_INJURY_TARGETS})\\b` +
+    `(?:\\s*(?:or|nor|,?\\s*and\\s+no)\\s+(?:\\w+\\s+){0,1}(?:${NEGATED_INJURY_TARGETS})\\b){0,3}` +
+    `|\\b(?:kono\\s+chot\\s+(?:lagenni|nei)|koi\\s+ghayal\\s+nahi|rokto\\s+nei)\\b`,
+  'gi',
+);
+
+/**
+ * Native-script (Devanagari and Bengali) negation around an injury mention.
+ * JS word boundaries (\b) are ASCII-based and meaningless around Indic
+ * script runs, so boundaries are enforced with lookbehind/lookahead guards:
+ * a negation token must not sit inside a longer Indic word. The danda
+ * (U+0964/0965) is excluded from the guard so a sentence-final negator
+ * still matches. Indic languages place the negator AFTER the noun
+ * ("ahoto nei", "ghayal nahin"), so both directions match:
+ * negation-then-injury and injury-then-negation.
+ */
+const INDIC_NEGATION_WORDS = 'नहीं|नही|ना|कोई|बिना|নেই|না|কোনো|কেউ|ছাড়া';
+const NATIVE_INJURY_WORDS =
+  'ঘায়েল|আহত|চোট|রক্তপাত|রক্ত|অজ্ঞান|পোড়া|घायल|चोट|खून|बेहोश|अज्ञान|घाव|झुलस';
+const LATIN_INJURY_WORDS =
+  'injur|bleed|burn|hurt|wound|fracture|chot|ghayal|ahoto|rokto|khoon|behosh';
+const ALL_INJURY_WORDS = `${NATIVE_INJURY_WORDS}|${LATIN_INJURY_WORDS}`;
+const NEGATED_INJURY_NATIVE_RE = new RegExp(
+  `(?<![\\u0900-\\u0963\\u0966-\\u097F\\u0980-\\u09FF])(?:${INDIC_NEGATION_WORDS})(?![\\u0900-\\u0963\\u0966-\\u097F\\u0980-\\u09FF])\\s*(?:\\S+\\s*){0,2}(?:${ALL_INJURY_WORDS})|` +
+    `(?:${ALL_INJURY_WORDS})\\s*(?:\\S+\\s*){0,2}(?<![\\u0900-\\u0963\\u0966-\\u097F\\u0980-\\u09FF])(?:${INDIC_NEGATION_WORDS})(?![\\u0900-\\u0963\\u0966-\\u097F\\u0980-\\u09FF])`,
+  'gi',
+);
+
+/**
+ * Clause boundary tokens that end a negation's scope. A negation only
+ * suppresses an injury mention when both sit in the SAME clause, so a
+ * comma, full stop, danda (।/॥), or a contrastive conjunction
+ * ("but", "lekin", "kintu", "tobe", "now", ...) cuts the scope. This
+ * replaces the former fixed-character window, which let "No injuries
+ * but man is bleeding badly" negate a genuinely critical report.
+ *
+ * Only use via String.matchAll (which clones the regex); never call
+ * .test() or .exec() on it directly because the /g flag mutates
+ * lastIndex.
+ */
+const CLAUSE_BREAK_RE =
+  /[,;.!?।॥]|\b(?:but|however|though|although|now|then|magar|lekin|kintu|ab)\b|लेकिन|मगर|किन्त|पर|কিন্ত|তবে|এখন/gi;
+
+/**
+ * Returns the clause substring surrounding the given index: the text
+ * between the closest clause break before the index and the next clause
+ * break at or after it.
+ */
+function clauseAround(
+  text: string,
+  index: number,
+): { clause: string; offset: number } {
+  let start = 0;
+  let end = text.length;
+  for (const m of text.matchAll(CLAUSE_BREAK_RE)) {
+    const i = m.index ?? 0;
+    if (i < index) start = i + m[0].length;
+    else {
+      end = i;
+      break;
+    }
+  }
+  return { clause: text.slice(start, end), offset: start };
+}
 
 const SEVERE_INJURY_TYPES = new Set([
   'bleeding',
@@ -459,6 +542,36 @@ function countLanguageHits(tokens: string[]): {
   return { hiHits, bnHits, enHits };
 }
 
+/** Detects language from native-script character counts. Returns null when no native script is present. */
+function detectScriptLanguage(
+  devanagariCount: number,
+  bengaliCount: number,
+  enHits: number,
+): LanguageCode | null {
+  if (devanagariCount > 0 && bengaliCount > 0) return 'mixed';
+  if (devanagariCount > 0) return enHits >= 4 ? 'mixed' : 'hi';
+  if (bengaliCount > 0) return enHits >= 4 ? 'mixed' : 'bn';
+  return null;
+}
+
+/** Detects language for romanized (Latin-script) text from marker hits. */
+function detectRomanizedLanguage(
+  hiHits: number,
+  bnHits: number,
+  enHits: number,
+  tokenCount: number,
+): LanguageCode {
+  if (bnHits >= 2 && enHits >= 3 && enHits / (bnHits + enHits) >= 0.3)
+    return 'mixed';
+  if (hiHits >= 2 && enHits >= 3 && enHits / (hiHits + enHits) >= 0.3)
+    return 'mixed';
+
+  if (bnHits >= 2 && bnHits >= hiHits) return 'bn';
+  if (hiHits >= 2 && hiHits > bnHits) return 'hi';
+  if (enHits >= 1 || tokenCount >= 2) return 'en';
+  return 'unknown';
+}
+
 /** Detects primary script or transliterated language code for an incident message. */
 export function detectLanguage(text: string): LanguageCode {
   const devanagariCount = (text.match(DEVANAGARI_RE) || []).length;
@@ -471,19 +584,13 @@ export function detectLanguage(text: string): LanguageCode {
   const tokens = cleaned.match(/[a-z]+/g) ?? [];
   const { hiHits, bnHits, enHits } = countLanguageHits(tokens);
 
-  if (devanagariCount > 0 && bengaliCount > 0) return 'mixed';
-  if (devanagariCount > 0) return enHits >= 4 ? 'mixed' : 'hi';
-  if (bengaliCount > 0) return enHits >= 4 ? 'mixed' : 'bn';
-
-  if (bnHits >= 2 && enHits >= 3 && enHits / (bnHits + enHits) >= 0.3)
-    return 'mixed';
-  if (hiHits >= 2 && enHits >= 3 && enHits / (hiHits + enHits) >= 0.3)
-    return 'mixed';
-
-  if (bnHits >= 2 && bnHits >= hiHits) return 'bn';
-  if (hiHits >= 2 && hiHits > bnHits) return 'hi';
-  if (enHits >= 1 || tokens.length >= 2) return 'en';
-  return 'unknown';
+  const scriptLang = detectScriptLanguage(
+    devanagariCount,
+    bengaliCount,
+    enHits,
+  );
+  if (scriptLang) return scriptLang;
+  return detectRomanizedLanguage(hiHits, bnHits, enHits, tokens.length);
 }
 
 /** Extracts a verified location or safe capitalized location candidate from text. */
@@ -531,51 +638,94 @@ export function extractLocationCandidate(text: string): {
 }
 
 /** Extracts an estimated count of affected people from numeric or word quantities. */
-export function extractPeopleCount(text: string): number | null {
-  const normalized = normalizeIndicDigits(text).replace(
-    /\[REDACTED_[A-Z_]+\]/g,
-    ' ',
-  );
-
+/** Matches Arabic/normalized-Indic digits followed by a casualty or group noun. */
+function extractDigitBasedCount(normalized: string): number | null {
   const digitPattern =
     /\b(\d{1,4})\s+(?:(?:more|dialysis|elderly|injured|trapped|stranded)\s+)?(?:people|persons|commuters|staff|patients|villagers|fishermen|families|family|elderly|children|kids|adults|men|women|victims|injured|trapped|stranded|logon|log|jon|lok|ahoto|ghayal|of\s+us)\b/i;
   const indicUnitPattern =
-    /(\d{1,4})\s*(?:लोगों|लोग|मछुआरे|बच्चे|जन|জন|মানুষ|গ্রামবাসী|আহত|ঘায়ল)/;
+    /(\d{1,4})\s*(?:लोगों|लोग|मछुआरे|बच्चे|जन|জন|মানুষ|গ্রামবাসী|আহত|ঘায়েল|ঘায়ল)/;
 
   const matchDigit =
     normalized.match(digitPattern) ?? normalized.match(indicUnitPattern);
-  if (matchDigit?.[1]) {
-    const num = Number.parseInt(matchDigit[1], 10);
-    if (Number.isFinite(num) && num >= 1 && num <= 10000) {
-      return num;
-    }
-  }
+  if (!matchDigit?.[1]) return null;
 
+  const num = Number.parseInt(matchDigit[1], 10);
+  return Number.isFinite(num) && num >= 1 && num <= 10000 ? num : null;
+}
+
+/** Matches spelled-out EN/HI/BN number words followed by a people noun. */
+function extractWordBasedCount(normalized: string): number | null {
   const wordMatch = normalized.match(
     /\b(one|two|three|four|five|six|seven|eight|nine|ten|ek|ekjon|do|dujon|teen|tinjon|char|charjon|paanch|panchjon)\s+(?:people|person|persons|commuters|staff|patients|villagers|families|family|log|jon|lok|injured|trapped|stranded|ahoto|ghayal)\b/i,
   );
-  if (wordMatch?.[1]) {
-    const mapped = WORD_NUMBERS[wordMatch[1].toLowerCase()];
-    if (mapped) return mapped;
-  }
-
-  return null;
+  if (!wordMatch?.[1]) return null;
+  const mapped = WORD_NUMBERS[wordMatch[1].toLowerCase()];
+  return mapped ?? null;
 }
 
-/** Checks if an injury match is negated within a short preceding window. */
-function isInjuryMatchNegated(text: string, matchIndex: number): boolean {
-  const windowStart = Math.max(0, matchIndex - 36);
-  const snippet = text.slice(windowStart, matchIndex + 24);
-  return NEGATED_INJURY_RE.test(snippet);
+/** Extracts an estimated count of affected people from numeric or word quantities. */
+export function extractPeopleCount(text: string): number | null {
+  const normalized = normalizeIndicDigits(text)
+    .replace(/\[REDACTED_[A-Z_]+\]/g, ' ')
+    .normalize('NFC');
+  return (
+    extractDigitBasedCount(normalized) ?? extractWordBasedCount(normalized)
+  );
+}
+
+/**
+ * Checks whether one specific injury occurrence is negated. The negation
+ * must sit in the same clause AND its matched span must actually cover this
+ * occurrence. A clause-wide check is not enough: in "Nobody hurt and 2
+ * people bleeding" the clause contains a negation, but that negation only
+ * governs "hurt", so "bleeding" must still be reported.
+ */
+function isInjuryMatchNegated(
+  text: string,
+  matchIndex: number,
+  matchLength: number,
+): boolean {
+  const { clause, offset } = clauseAround(text, matchIndex);
+  const matchEnd = matchIndex + matchLength;
+  for (const negationRe of [NEGATED_INJURY_RE, NEGATED_INJURY_NATIVE_RE]) {
+    for (const negation of clause.matchAll(negationRe)) {
+      const start = offset + (negation.index ?? 0);
+      const end = start + negation[0].length;
+      if (matchIndex < end && matchEnd > start) return true;
+    }
+  }
+  return false;
 }
 
 /** Extracts standardized injury categories from incident text while respecting negations. */
-export function extractInjuries(text: string): string[] | null {
+export function extractInjuries(rawText: string): string[] | null {
+  // NFC-normalize so precomposed and decomposed Indic spellings
+  // (e.g. YYA vs YA+nukta) match the same patterns.
+  const text = rawText.normalize('NFC');
   const injuries: string[] = [];
   for (const rule of INJURY_RULES) {
-    const match = rule.pattern.exec(text);
-    if (!match) continue;
-    if (!isInjuryMatchNegated(text, match.index)) {
+    // Scan every occurrence of the rule, not just the first: a negated
+    // early mention must not suppress a later genuine one, and a negation
+    // after the first match must not mask a real report.
+    const globalRe = new RegExp(
+      rule.pattern.source,
+      rule.pattern.flags.includes('g')
+        ? rule.pattern.flags
+        : `${rule.pattern.flags}g`,
+    );
+    let match: RegExpExecArray | null;
+    let found = false;
+    while ((match = globalRe.exec(text)) !== null) {
+      if (match[0].length === 0) {
+        globalRe.lastIndex += 1;
+        continue;
+      }
+      if (!isInjuryMatchNegated(text, match.index, match[0].length)) {
+        found = true;
+        break;
+      }
+    }
+    if (found) {
       injuries.push(rule.label);
     }
   }
@@ -672,6 +822,17 @@ function computeFallbackConfidence(
   return 0.84;
 }
 
+/** Resolves casualty fields, nulling both when prank/injection flags suppress details. */
+function extractCasualtyFields(
+  text: string,
+  suppressDetails: boolean,
+): { peopleCount: number | null; injuries: string[] | null } {
+  return {
+    peopleCount: suppressDetails ? null : extractPeopleCount(text),
+    injuries: suppressDetails ? null : extractInjuries(text),
+  };
+}
+
 /** Runs deterministic rule-based incident extraction when LLM extraction is bypassed or fails. */
 export function extractWithFallback(
   maskedSanitizedText: string,
@@ -681,12 +842,10 @@ export function extractWithFallback(
   const loc = extractLocationCandidate(maskedSanitizedText);
   const suppressDetails =
     securityFlags.prankSuspected || securityFlags.promptInjectionDetected;
-  const peopleCount = suppressDetails
-    ? null
-    : extractPeopleCount(maskedSanitizedText);
-  const injuries = suppressDetails
-    ? null
-    : extractInjuries(maskedSanitizedText);
+  const { peopleCount, injuries } = extractCasualtyFields(
+    maskedSanitizedText,
+    suppressDetails,
+  );
   const resourcesNeeded = extractResourcesNeeded(
     maskedSanitizedText,
     injuries,

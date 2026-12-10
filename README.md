@@ -36,13 +36,13 @@ The frontend (`src/App.tsx`) is a React 19 + Vite workspace with localized UI st
 
 Modular prompt specifications live in `server/prompts/registry.ts` under `PROMPT_VERSIONS`:
 
-| Agent | Version | Responsibility |
-|---|---|---|
-| `Extractor` | `v1.2.0` | Multilingual structured extraction from `<untrusted_citizen_message>` |
-| `Prioritizer` | `v1.0.0` | 0 to 100 priority scoring and urgency validation |
-| `Deduper` | `v1.1.0` | Canonical gazetteer + hazard cluster merge spec |
-| `Planner` | `v1.0.0` | Advisory team and resource suggestions (`requiresOperatorApproval: true`) |
-| `Auditor` | `v1.2.0` | Source-text and gazetteer verification against fabricated fields |
+| Agent         | Version  | Responsibility                                                            |
+| ------------- | -------- | ------------------------------------------------------------------------- |
+| `Extractor`   | `v1.2.0` | Multilingual structured extraction from `<untrusted_citizen_message>`     |
+| `Prioritizer` | `v1.0.0` | 0 to 100 priority scoring and urgency validation                          |
+| `Deduper`     | `v1.1.0` | Canonical gazetteer + hazard cluster merge spec                           |
+| `Planner`     | `v1.0.0` | Advisory team and resource suggestions (`requiresOperatorApproval: true`) |
+| `Auditor`     | `v1.2.0` | Source-text and gazetteer verification against fabricated fields          |
 
 Prompt isolation and schema enforcement work together:
 
@@ -91,7 +91,7 @@ React renders text with standard JSX escaping, zero `dangerouslySetInnerHTML`, a
 ### End-to-End Operator Workflow
 
 1. **Ingest:** Operators paste a single report or up to 50 bulk messages (separated by new lines or `---`), dictate via Web Speech API (`en-IN`, `hi-IN`, `bn-IN`), or replay the 15 chronological night-shift events in `SimulateNightBar`.
-2. **Sanitize, Mask & Triage:** `POST /api/triage` strips invisible/XSS payloads, redacts PII, runs `Extractor` (Gemini REST or deterministic fallback) -> `Auditor` -> `Prioritizer` -> `Planner` -> `Deduper`, and merges duplicates only when verified gazetteer `canonicalKey` and hazard category match.
+2. **Sanitize, Mask & Triage:** `POST /api/triage` strips invisible/XSS payloads, redacts PII, runs `Extractor` (Gemini REST or deterministic fallback) -> `Auditor` -> `Prioritizer` -> `Planner` -> `Deduper`, and merges duplicates only when verified gazetteer `canonicalKey` and hazard category match. Injury negation is clause-scoped: a negation such as "no injuries" suppresses only mentions in the same clause (comma, full stop, danda, or a contrastive conjunction like "but", "lekin", "kintu" cuts the scope), so "No one hurt. A child is bleeding at Howrah" still rates Critical. One negation also covers a coordinated list in its clause (`nobody`/`no one`/`none` + "injured or bleeding"), while a negation that governs a different noun ("no rescue boat here and 2 injured") keeps the casualties reportable. Server-generated record IDs are mandatory: any client-supplied `id` or `timestamp` is ignored unless it comes from the internal night-shift simulator.
 3. **Inspect & Verify:** Operators review the ranked queue (`Critical` to `Low`), inspect stage-by-stage provenance and audit interceptions in `PipelineDrawer`, view verified-only pins alongside the separate unplotted list in `IncidentMap`, and issue `Confirm`, `Edit` (re-verifying location and score), or `Reject` via `PATCH /api/incidents/:id/verify`.
 4. **Evaluate Trust:** Switching to the **Trust & Eval Metrics** tab (`GET /api/trust-metrics`) runs the 30-case `EVAL_DATASET` in an isolated temporary store without altering the live queue.
 
@@ -107,6 +107,9 @@ Optional `.env` settings:
 - `GEMINI_API_KEY=` (leave blank to run deterministic multilingual fallback; set a key to enable Gemini extraction)
 - `GEMINI_MODEL=gemini-2.5-flash`
 - `PORT=3001`
+- `API_BEARER_TOKEN=` (optional; when set, every `/api` call except `GET /api/health` requires `Authorization: Bearer <token>` — mutations AND reads, because incident text describes real emergencies. The dashboard never embeds a token in the bundle: operators enter it at runtime via the header token dialog, stored in `localStorage['crisissense.apiToken']`. Required in production: booting with `NODE_ENV=production` (or `prod`, any case) and no token, or a token shorter than 32 characters, throws at startup. Generate one with `openssl rand -base64 32`)
+- `API_PUBLIC_READ=` (set to `1` only for intentionally public dashboard deployments; reopens read endpoints while mutations and live trust metrics stay token-gated)
+- `TRUST_PROXY=` (set to `1` only when running behind a trusted reverse proxy; left unset, spoofed `X-Forwarded-For` headers cannot rotate rate-limit buckets and client-supplied `X-Request-Id` values are replaced with server-generated IDs)
 
 ### Commands
 
@@ -120,16 +123,16 @@ npm start          # Serve built app from dist/server/index.js
 
 ### API Endpoints
 
-| Method & Path | Description |
-|---|---|
-| `GET /api/health` | Returns service status, active mode (`gemini` or `fallback`), and `PROMPT_VERSIONS` (no secrets) |
-| `POST /api/triage` | Validates `{ text }` or `{ messages: [...] }` (1 to 50 items) and runs the 5-stage pipeline |
-| `GET /api/incidents` | Returns sorted incidents (`Critical` to `Low`, score descending) and queue stats |
-| `PATCH /api/incidents/:id/verify` | Operator `confirm`, `edit` (re-verifies location and recalculates score), or `reject` action |
-| `DELETE /api/incidents` | Clears the in-memory incident queue |
-| `POST /api/simulate-night/reset` | Resets the 15-event night-shift replay cursor |
-| `POST /api/simulate-night/step` | Ingests the next chronological `SIMULATE_NIGHT_MESSAGES` event into the queue |
-| `GET /api/trust-metrics` | Evaluates `EVAL_DATASET` (`?mode=deterministic` default, or `?mode=live`) without altering live queue state |
+| Method & Path                     | Description                                                                                                                                                                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/health`                 | Returns service status, active mode (`gemini` or `fallback`), and `PROMPT_VERSIONS` (no secrets)                                                                                                                                          |
+| `POST /api/triage`                | Validates `{ text }` or `{ messages: [...] }` (1 to 50 items) and runs the 5-stage pipeline. Response `mode` reports what actually ran: `gemini`, `fallback`, or `mixed` — a batch that fell back for every message never claims `gemini` |
+| `GET /api/incidents`              | Returns sorted incidents (`Critical` to `Low`, score descending) and queue stats                                                                                                                                                          |
+| `PATCH /api/incidents/:id/verify` | Operator `confirm`, `edit` (re-verifies location and recalculates score), or `reject` action                                                                                                                                              |
+| `DELETE /api/incidents`           | Clears the in-memory incident queue                                                                                                                                                                                                       |
+| `POST /api/simulate-night/reset`  | Resets the 15-event night-shift replay cursor                                                                                                                                                                                             |
+| `POST /api/simulate-night/step`   | Ingests the next chronological `SIMULATE_NIGHT_MESSAGES` event into the queue                                                                                                                                                             |
+| `GET /api/trust-metrics`          | Evaluates `EVAL_DATASET` (`?mode=deterministic` default, or `?mode=live`) without altering live queue state. Live mode fans out to Gemini and always requires the bearer token, in demo mode too                                          |
 
 ## 7. Assumptions & Limitations
 
@@ -138,4 +141,4 @@ npm start          # Serve built app from dist/server/index.js
 - Voice input depends on browser support for the Web Speech API (`SpeechRecognition` or `webkitSpeechRecognition`); unsupported browsers display a status notice and fall back to text entry.
 - The 15-event night replay (`shared/simulateNight.ts`) and 30-case trust benchmark (`shared/evalDataset.ts`) are curated prototype datasets rather than live telecom or social feeds.
 - CrisisSense is an advisory decision-support prototype; it never auto-dispatches emergency responders and is not certified for live dispatch operations.
-- `/api/incidents` `DELETE` and the simulation endpoints are unauthenticated because this is a single-operator prototype; a production deployment would put them behind operator authentication.
+- With `API_BEARER_TOKEN` unset (development demo mode) mutating endpoints are open, reads are open, and live trust metrics still require a token because each call spends Gemini budget. With a token set, every endpoint except `GET /api/health` requires it. `NODE_ENV=production` without an `API_BEARER_TOKEN` of at least 32 characters refuses to boot. No token is ever compiled into the client bundle; operators enter it at runtime and it is stored only in `localStorage`.

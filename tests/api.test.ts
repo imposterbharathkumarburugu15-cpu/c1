@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { createApp } from '../server/app.js';
+import {
+  assertProductionAuthConfig,
+  createApp,
+  MIN_PRODUCTION_TOKEN_LENGTH,
+} from '../server/app.js';
 import { incidentStore } from '../server/services/incidentStore.js';
 import type { IncidentRecord, TrustMetricsReport } from '../shared/index.js';
 
@@ -228,5 +232,190 @@ describe('CrisisSense HTTP API', () => {
       }
     }
     expect(last).toBe(429);
+  });
+
+  it('assigns a request ID to every API response and ignores client-chosen IDs', async () => {
+    const app = createApp();
+
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(String(res.headers['x-request-id'])).toMatch(/^[0-9a-f-]{16,}$/i);
+
+    // Without TRUST_PROXY a direct client must not choose log IDs.
+    const spoofed = await request(app)
+      .get('/api/health')
+      .set('X-Request-Id', 'client-chosen-id');
+    expect(spoofed.headers['x-request-id']).not.toBe('client-chosen-id');
+    expect(String(spoofed.headers['x-request-id'])).toMatch(
+      /^[0-9a-f-]{16,}$/i,
+    );
+  });
+
+  it('echoes a safe upstream request ID only behind a trusted proxy', async () => {
+    const original = process.env.TRUST_PROXY;
+    process.env.TRUST_PROXY = '1';
+    try {
+      const app = createApp();
+      const echoed = await request(app)
+        .get('/api/health')
+        .set('X-Request-Id', 'upstream-trace-42');
+      expect(echoed.headers['x-request-id']).toBe('upstream-trace-42');
+
+      const unsafe = await request(app)
+        .get('/api/health')
+        .set('X-Request-Id', 'bad id with spaces {"level":"error"}');
+      expect(unsafe.headers['x-request-id']).not.toContain('bad id');
+    } finally {
+      if (original === undefined) delete process.env.TRUST_PROXY;
+      else process.env.TRUST_PROXY = original;
+    }
+  });
+});
+
+describe('Endpoint auth posture (review round 2)', () => {
+  const ORIGINAL_TOKEN = process.env.API_BEARER_TOKEN;
+  const ORIGINAL_PUBLIC_READ = process.env.API_PUBLIC_READ;
+  const TOKEN = 's3cret-operator-token';
+
+  beforeEach(() => {
+    delete process.env.GEMINI_API_KEY;
+    incidentStore.clear();
+    incidentStore.resetSimulate();
+  });
+
+  afterEach(() => {
+    if (ORIGINAL_TOKEN === undefined) {
+      delete process.env.API_BEARER_TOKEN;
+    } else {
+      process.env.API_BEARER_TOKEN = ORIGINAL_TOKEN;
+    }
+    if (ORIGINAL_PUBLIC_READ === undefined) {
+      delete process.env.API_PUBLIC_READ;
+    } else {
+      process.env.API_PUBLIC_READ = ORIGINAL_PUBLIC_READ;
+    }
+    incidentStore.clear();
+    incidentStore.resetSimulate();
+  });
+
+  it('protects incident reads with the bearer token while /api/health stays open', async () => {
+    process.env.API_BEARER_TOKEN = TOKEN;
+    const app = createApp();
+
+    const noAuth = await request(app).get('/api/incidents');
+    expect(noAuth.status).toBe(401);
+    expect(noAuth.body.error).toMatch(/bearer token/i);
+
+    const wrongAuth = await request(app)
+      .get('/api/incidents')
+      .set('Authorization', 'Bearer wrong-token');
+    expect(wrongAuth.status).toBe(401);
+
+    const goodAuth = await request(app)
+      .get('/api/incidents')
+      .set('Authorization', `Bearer ${TOKEN}`);
+    expect(goodAuth.status).toBe(200);
+    expect(Array.isArray(goodAuth.body.incidents)).toBe(true);
+
+    const health = await request(app).get('/api/health');
+    expect(health.status).toBe(200);
+  });
+
+  it('requires a valid bearer token for live trust metrics, even in demo mode', async () => {
+    const openApp = createApp();
+    const demoLive = await request(openApp).get('/api/trust-metrics?mode=live');
+    expect(demoLive.status).toBe(401);
+    expect(demoLive.body.error).toMatch(/live trust metrics/i);
+
+    process.env.API_BEARER_TOKEN = TOKEN;
+    const authedApp = createApp();
+    const wrong = await request(authedApp)
+      .get('/api/trust-metrics?mode=live')
+      .set('Authorization', 'Bearer wrong-token');
+    expect(wrong.status).toBe(401);
+
+    const right = await request(authedApp)
+      .get('/api/trust-metrics?mode=live')
+      .set('Authorization', `Bearer ${TOKEN}`);
+    expect(right.status).toBe(200);
+    expect(right.body.mode).toBe('live');
+  });
+
+  it('keeps deterministic trust metrics open in demo mode and token-gated with auth', async () => {
+    const openApp = createApp();
+    const openRes = await request(openApp).get('/api/trust-metrics');
+    expect(openRes.status).toBe(200);
+    expect(openRes.body.mode).toBe('deterministic');
+
+    process.env.API_BEARER_TOKEN = TOKEN;
+    const authedApp = createApp();
+    const gated = await request(authedApp).get('/api/trust-metrics');
+    expect(gated.status).toBe(401);
+    const allowed = await request(authedApp)
+      .get('/api/trust-metrics')
+      .set('Authorization', `Bearer ${TOKEN}`);
+    expect(allowed.status).toBe(200);
+  });
+
+  it('API_PUBLIC_READ=1 reopens read endpoints for public dashboards but never live metrics', async () => {
+    process.env.API_BEARER_TOKEN = TOKEN;
+    process.env.API_PUBLIC_READ = '1';
+    const app = createApp();
+
+    const read = await request(app).get('/api/incidents');
+    expect(read.status).toBe(200);
+
+    const deterministic = await request(app).get('/api/trust-metrics');
+    expect(deterministic.status).toBe(200);
+
+    const live = await request(app).get('/api/trust-metrics?mode=live');
+    expect(live.status).toBe(401);
+    expect(live.body.error).toMatch(/live trust metrics/i);
+
+    // Mutations still require the token with public read enabled.
+    const mutation = await request(app)
+      .post('/api/triage')
+      .send({ text: 'Flooding at Dum Dum.' });
+    expect(mutation.status).toBe(401);
+  });
+
+  it('assertProductionAuthConfig fails fast when production boots without a strong token', () => {
+    const strong = 'x'.repeat(MIN_PRODUCTION_TOKEN_LENGTH);
+    expect(() =>
+      assertProductionAuthConfig({ NODE_ENV: 'production' }),
+    ).toThrow(/API_BEARER_TOKEN is required in production/);
+    // NODE_ENV spelling variants must not silently disable the guard.
+    for (const variant of ['Production', ' production ', 'PROD', 'prod']) {
+      expect(() => assertProductionAuthConfig({ NODE_ENV: variant })).toThrow(
+        /required in production/,
+      );
+    }
+    expect(() =>
+      assertProductionAuthConfig({
+        NODE_ENV: 'production',
+        API_BEARER_TOKEN: 'a',
+      }),
+    ).toThrow(/at least 32 characters/);
+    expect(() =>
+      assertProductionAuthConfig({
+        NODE_ENV: 'production',
+        API_BEARER_TOKEN: strong,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertProductionAuthConfig({ NODE_ENV: 'development' }),
+    ).not.toThrow();
+    expect(() => assertProductionAuthConfig({})).not.toThrow();
+  });
+
+  it('keeps the health probe open with a trailing slash or different case', async () => {
+    process.env.API_BEARER_TOKEN = TOKEN;
+    const app = createApp();
+    for (const path of ['/api/health', '/api/health/', '/api/HEALTH']) {
+      const res = await request(app).get(path);
+      expect(res.status).toBe(200);
+    }
+    const incidents = await request(app).get('/api/incidents/');
+    expect(incidents.status).toBe(401);
   });
 });
