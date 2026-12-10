@@ -2,8 +2,20 @@ import type { SecurityFlags } from './schemas.js';
 
 const ZERO_WIDTH_AND_BIDI_RE =
   /[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+
+function stripControlChars(input: string): string {
+  return [...input]
+    .filter((ch) => {
+      const code = ch.codePointAt(0) ?? 0;
+      return (
+        code === 0x09 ||
+        code === 0x0a ||
+        code === 0x0d ||
+        (code >= 0x20 && code !== 0x7f)
+      );
+    })
+    .join('');
+}
 
 const SCRIPT_BLOCK_RE = /<script\b[^>]*>[\s\S]*?<\/script>/gi;
 const IFRAME_BLOCK_RE = /<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi;
@@ -137,9 +149,9 @@ export function sanitizeCitizenText(rawInput: string): {
   securityFlags: SecurityFlags;
 } {
   // Strip invisible/bidi/soft-hyphen/control characters first so obfuscated injections cannot bypass detection.
-  const preXssText = rawInput
-    .replace(ZERO_WIDTH_AND_BIDI_RE, '')
-    .replace(CONTROL_CHARS_RE, '');
+  const preXssText = stripControlChars(
+    rawInput.replace(ZERO_WIDTH_AND_BIDI_RE, ''),
+  );
 
   const acc: FlagAccumulator = { injectionPatterns: [], reasons: [] };
   const seenInjectionLabels = new Set<string>();

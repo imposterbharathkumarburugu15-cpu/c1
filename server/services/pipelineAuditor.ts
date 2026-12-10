@@ -14,14 +14,20 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function isAsciiText(value: string): boolean {
+  return (
+    value.length > 0 &&
+    [...value].every((ch) => (ch.codePointAt(0) ?? 0) <= 0x7f)
+  );
+}
+
 function sourceContainsUnverifiedLocation(
   maskedText: string,
   location: string,
 ): boolean {
   const escaped = escapeRegex(location.trim());
   if (!escaped) return false;
-  // eslint-disable-next-line no-control-regex
-  if (/^[\x00-\x7F]+$/.test(location)) {
+  if (isAsciiText(location)) {
     return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, 'i').test(
       maskedText,
     );
