@@ -267,6 +267,13 @@ function QueueSearchBox(props: {
         className="search-input"
         value={props.value}
         onChange={(e) => props.onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && props.value) {
+            e.preventDefault();
+            props.onChange('');
+          }
+        }}
+        aria-keyshortcuts="Escape"
         placeholder={props.placeholder}
       />
     </div>
@@ -289,7 +296,7 @@ function QueueListBody(props: {
 }) {
   const q = props.strings.queue;
   return (
-    <>
+    <div aria-busy={props.isLoading}>
       {props.loadError && (
         <div className="status-message status-message--error" role="alert">
           <div>{props.loadError}</div>
@@ -310,7 +317,7 @@ function QueueListBody(props: {
           </p>
         </div>
       ) : props.filteredIncidents.length === 0 ? (
-        <div className="empty-state-box">
+        <div className="empty-state-box" role="status">
           <p className="empty-state-title">{q.emptyState}</p>
         </div>
       ) : (
@@ -326,7 +333,7 @@ function QueueListBody(props: {
           />
         ))
       )}
-    </>
+    </div>
   );
 }
 

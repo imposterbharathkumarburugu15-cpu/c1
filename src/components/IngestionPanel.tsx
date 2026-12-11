@@ -346,6 +346,7 @@ function IngestionTextArea(props: {
   text: string;
   hasError: boolean;
   onTextChange: (value: string) => void;
+  onShortcutSubmit: () => void;
 }) {
   return (
     <>
@@ -357,8 +358,15 @@ function IngestionTextArea(props: {
         className="ingestion-textarea"
         value={props.text}
         onChange={(e) => props.onTextChange(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            props.onShortcutSubmit();
+          }
+        }}
         placeholder={props.strings.ingestion.placeholder}
         rows={4}
+        aria-keyshortcuts="Control+Enter"
         aria-invalid={props.hasError}
         aria-describedby={
           props.hasError
@@ -456,6 +464,11 @@ export function IngestionPanel({
             onTextChange={(value) => {
               setText(value);
               if (errorMsg) setErrorMsg(null);
+            }}
+            onShortcutSubmit={() => {
+              const form =
+                document.querySelector<HTMLFormElement>('.ingestion-form');
+              form?.requestSubmit();
             }}
           />
 
