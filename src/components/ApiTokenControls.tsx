@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import type { UILanguage } from '../../shared/schemas.js';
 import { UI_STRINGS } from '../../shared/i18n.js';
@@ -28,6 +28,7 @@ export function ApiTokenControls({
   onTokenChanged,
 }: ApiTokenControlsProps) {
   const t = UI_STRINGS[uiLang].apiToken;
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [hasToken, setHasToken] = useState(() => readStoredToken().length > 0);
@@ -62,11 +63,13 @@ export function ApiTokenControls({
   return (
     <div className="api-token">
       <button
+        ref={triggerRef}
         type="button"
         className={`btn-header-icon ${hasToken ? 'btn-header-icon--set' : ''}`}
         aria-label={t.buttonLabel}
         title={t.buttonLabel}
         aria-expanded={isOpen}
+        aria-controls="api-token-popover"
         onClick={() => setIsOpen((open) => !open)}
       >
         <KeyRound size={16} aria-hidden="true" />
@@ -75,7 +78,15 @@ export function ApiTokenControls({
 
       {isOpen && (
         <form
+          id="api-token-popover"
           className="api-token-popover"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setIsOpen(false);
+              triggerRef.current?.focus();
+            }
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             saveToken();
@@ -90,6 +101,7 @@ export function ApiTokenControls({
             className="form-control"
             autoComplete="off"
             placeholder={t.placeholder}
+            aria-describedby="api-token-hint"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
           />
@@ -103,7 +115,9 @@ export function ApiTokenControls({
               </button>
             )}
           </div>
-          <p className="api-token-hint">{hasToken ? t.savedHint : t.hint}</p>
+          <p id="api-token-hint" className="api-token-hint">
+            {hasToken ? t.savedHint : t.hint}
+          </p>
         </form>
       )}
     </div>

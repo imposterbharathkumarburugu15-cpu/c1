@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Edit3, Eye, X } from 'lucide-react';
 import type {
   IncidentRecord,
@@ -76,6 +76,7 @@ export function MergedSourcesSection({
   uiLang: UILanguage;
 }) {
   const [showMergedSources, setShowMergedSources] = useState(false);
+  const mergedListId = useId();
   if (mergedSources.length <= 1) return null;
   const q = UI_STRINGS[uiLang].queue;
 
@@ -89,6 +90,7 @@ export function MergedSourcesSection({
           setShowMergedSources((prev) => !prev);
         }}
         aria-expanded={showMergedSources}
+        aria-controls={mergedListId}
       >
         {showMergedSources ? (
           <ChevronUp size={15} aria-hidden="true" />
@@ -98,7 +100,7 @@ export function MergedSourcesSection({
         {q.mergedSourcesToggle} ({mergedSources.length})
       </button>
       {showMergedSources && (
-        <ul className="merged-sources-list">
+        <ul id={mergedListId} className="merged-sources-list">
           {mergedSources.map((src) => (
             <li key={src.reportId} className="merged-source-item">
               <div className="mono-data ingestion-hint">
